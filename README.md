@@ -1,57 +1,38 @@
-# Pródigo — sitio del museo
+# Pródigo — sitio público del museo
 
-El sitio público es estático y puede ejecutarse en GitHub Pages o migrar a cualquier hosting que sirva archivos HTML, CSS, JavaScript y JSON.
+El sitio público es estático y se publica en https://frankhode.github.io/prodigo-site/. Incluye el museo, las colecciones y las historias publicadas.
 
-## Portada administrable
+## Administración
 
-- Sitio público: `index.html`
-- Contenidos de portada: `data/home.json`
-- Renderizador: `js/home-content.js`
-- Administrador experimental: `admin/index.html`
+Las herramientas se alojan en el dashboard:
 
-Abrir `/admin/`, editar campos, imágenes, tarjetas y orden de secciones; observar la vista previa. **Guardar borrador** utiliza el almacenamiento local de ese navegador: no cambia la web pública.
+- Panel: https://frankhode.github.io/prodigo-dashboard/
+- Estudio editorial: https://frankhode.github.io/prodigo-dashboard/editor/
+- Portada del museo: https://frankhode.github.io/prodigo-dashboard/admin/
 
-**Exportar JSON** genera `home.json`; para publicar en la fase GitHub Pages, sustituir el archivo `data/home.json` del repositorio por el exportado y confirmar el commit. El sitio se actualizará cuando termine el despliegue de Pages. Importar JSON permite retomar contenidos desde un archivo.
+Los antiguos accesos `/editor/` y `/admin/` solo redirigen a esas direcciones. El código de edición, autenticación y escritura, las pruebas del ciclo editorial y la migración SQL de instalación están ahora en [prodigo-dashboard](https://github.com/frankhode/prodigo-dashboard). Se mantienen los mismos usuarios, registros e imágenes de Supabase.
 
-La función **Subir imagen** comprime la imagen en el navegador y la guarda codificada dentro del JSON. Es útil como prototipo o para pocas fotografías, pero no es la solución definitiva para un gran archivo: en el hosting futuro se sustituirá por una biblioteca de archivos independientes con sus rutas en el JSON o base de datos. Evitar incluir material sensible.
+## Contenido público
 
-## Migración
+- `data/home.json`: presentación, imágenes y secciones de portada.
+- `js/home-content.js`: renderizador de portada y últimas seis publicaciones.
+- `js/editorial-api.js`: cliente de solo lectura de editorial_publications. No guarda sesiones ni expone operaciones de edición.
+- `js/editorial-content.js`: saneamiento y composición del documento público.
+- `js/editorial-public.js`: listado y lectura de historias.
+- `historias/publicacion.html?slug=...`: direcciones públicas estables de las historias.
 
-La estructura separa presentación de contenido. Un futuro backend en PHP/MySQL puede ofrecer el mismo documento JSON a la interfaz y guardar los recursos en un directorio de medios. No se requiere adoptar GitHub como almacenamiento definitivo.
+Los visitantes consultan únicamente las versiones publicadas. Los borradores, revisiones y operaciones administrativas se gestionan desde el dashboard con los permisos de Supabase. El traslado no cambia las direcciones públicas de las historias.
 
-## Seguridad
+## Portada y vista previa
 
-`admin/` es una interfaz **sin autenticación**, que solo edita borradores locales y exporta archivos. **No tiene acceso de escritura a GitHub ni a un servidor**. Antes de permitir publicación directa se necesitará autenticación, permisos, validaciones y un backend seguro. No incrustar tokens de acceso a GitHub en JavaScript público.
+El editor del dashboard conserva la edición local, carga de imágenes e importación/exportación JSON. Para publicar su archivo exportado, reemplazar `data/home.json` de este repositorio y confirmar los cambios. Las tarjetas de la sección principal stories se obtienen de las publicaciones oficiales de Supabase.
 
-## Estudio editorial oficial
+La vista previa incrustada utiliza `?preview=portada`: únicamente acepta mensajes PRODIGO_PREVIEW de su ventana contenedora y del origen autorizado https://frankhode.github.io. Una visita normal no acepta mensajes de edición. La carga asíncrona de publicaciones no reemplaza un borrador que ya está en vista previa.
 
-Acceso: [`/editor/`](https://frankhode.github.io/prodigo-site/editor/). Conserva el editor por contenedores, plantillas, tamaño de imágenes, lectura, importación y exportación JSON/HTML.
+## Comprobaciones
 
-### Activación en Supabase (una vez)
+`npm ci && npm test`. Se verifican el saneamiento HTML, el cliente de lectura, las redirecciones y el comportamiento de la vista previa. Las pruebas de escritura y permisos del servicio editorial están en el dashboard.
 
-1. Abrir el **SQL Editor** del proyecto del inventario `wgtircsltokentekqgdq`.
-2. Ejecutar completo [`supabase/migrations/202611300001_editorial.sql`](supabase/migrations/202611300001_editorial.sql). Se puede repetir: no modifica registros ni tablas del inventario.
-3. Ingresar al editor con el usuario o correo y la contraseña de Pródigo. Los miembros existentes de `inventory_members` tienen acceso editorial. No se crean cuentas nuevas desde el editor.
+## Alojamiento
 
-El código público contiene únicamente la clave publicable existente. La autorización se aplica en PostgreSQL: los visitantes solo leen `editorial_publications`; los miembros consultan los borradores; las escrituras pasan por una función que exige pertenencia y revisión vigente. Sin la migración, la interfaz informa que falta activar las tablas y no permite crear publicaciones.
-
-### Uso
-
-- **Nueva publicación:** documento vacío con título, bajada, autor, sección, enlace estable, portada y contenedores.
-- **Guardar borrador:** guarda en Supabase. Si la historia está publicada, mantiene intacta la versión pública. El aviso «cambios pendientes de publicar» identifica esa situación.
-- **Publicar / Actualizar publicación:** valida título, enlace y contenido y copia el documento a la versión pública. Aparece automáticamente en Historias y entre las últimas seis publicaciones de la portada.
-- **Retirar a borrador:** elimina la versión pública, conserva el documento privado y su enlace.
-- **Archivar:** retira la historia del sitio y conserva el documento. **Restaurar borrador** permite editar y volver a publicar manualmente.
-- **Borrar publicación:** pide confirmación y elimina el borrador y la versión pública. Exportar JSON antes de borrar si se necesita conservar una copia.
-- El nombre del enlace puede editarse antes de la primera publicación. Luego queda fijo para conservar los enlaces compartidos.
-- La carga de imágenes admite JPG, PNG y WEBP de hasta 25 MB; genera WEBP con lado mayor de hasta 2200 px y los sube a `editorial-media` (máximo 8 MB por recurso). La portada es independiente de las imágenes del texto. También se admiten URLs externas.
-- Las imágenes editoriales son recursos públicos por URL, incluso si su texto aún es borrador. Archivar o borrar una historia no elimina sus archivos, para conservar recursos reutilizados por otras notas.
-- Las revisiones evitan sobrescribir cambios de otra sesión. Ante un conflicto, el texto permanece en pantalla: exportar JSON, abrir la versión actual y reconciliar el contenido.
-- Hay recuperación local de cambios sin guardar. No reemplaza el botón Guardar borrador. La sesión de acceso se conserva únicamente durante la pestaña; las contraseñas nunca se guardan.
-- En **Recuperar** se puede abrir el borrador del editor anterior o una copia del ejemplo de Gulliver. Ningún ejemplo se publica automáticamente. `historias/gulliver.html` conserva la demostración anterior, sin figurar en los listados oficiales.
-
-El administrador de portada `/admin/` mantiene su funcionamiento previo. Las tarjetas de la sección principal `stories` provienen ahora de las publicaciones oficiales; las demás secciones se siguen configurando en `data/home.json`.
-
-### Verificación
-
-`npm ci && npm test`. Las pruebas ejecutan la migración en PostgreSQL embebido (PGlite), comprueban permisos de visitantes y miembros, revisiones, separación de borrador y publicación, archivo, restauración y borrado. También cubren saneamiento del contenido y el flujo de la interfaz con respuestas de servicio simuladas. La comprobación de producción requiere activar la migración e ingresar con una cuenta real.
+Puede servirse en GitHub Pages o en cualquier hosting estático. La separación de aplicaciones prepara un futuro subdominio administrativo; mientras ambas usen frankhode.github.io comparten el mismo origen del navegador.
