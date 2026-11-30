@@ -74,32 +74,7 @@
       "title": "Historias para descubrir",
       "linkText": "Todas las historias",
       "href": "historias/",
-      "items": [
-        {
-          "eyebrow": "Literatura · Juan Artículo de Prueba",
-          "title": "Los viajes de Gulliver: un mundo al revés",
-          "text": "Un viaje entre gigantes, seres diminutos y la sátira de Jonathan Swift.",
-          "image": "https://commons.wikimedia.org/wiki/Special:FilePath/Gulliver_alternate_frontispice.jpg?width=800",
-          "alt": "Ilustración histórica de Gulliver",
-          "href": "historias/gulliver.html"
-        },
-        {
-          "eyebrow": "Fotografía",
-          "title": "La imagen como objeto y como memoria",
-          "text": "El soporte, la técnica y el paso del tiempo.",
-          "image": "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=800&q=85",
-          "alt": "Cámara analógica",
-          "href": "historias/gulliver.html"
-        },
-        {
-          "eyebrow": "Colecciones",
-          "title": "El arte de conservar lo cotidiano",
-          "text": "Un recorrido por los objetos que elegimos preservar.",
-          "image": "https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?w=800&q=85",
-          "alt": "Pintura",
-          "href": "historias/gulliver.html"
-        }
-      ]
+      "items": []
     },
     {
       "id": "store",
