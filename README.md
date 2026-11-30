@@ -36,3 +36,5 @@ La vista previa incrustada utiliza `?preview=portada`: únicamente acepta mensaj
 ## Alojamiento
 
 Puede servirse en GitHub Pages o en cualquier hosting estático. La separación de aplicaciones prepara un futuro subdominio administrativo; mientras ambas usen frankhode.github.io comparten el mismo origen del navegador.
+
+El antiguo editor de composición incrustado en `historias/gulliver.html` se conserva en [Composición Gulliver del dashboard](https://frankhode.github.io/prodigo-dashboard/editor/gulliver.html), bajo «Otras versiones». El artículo del sitio queda solo para lectura; la copia administrativa conserva su borrador local `prodigo-gulliver-collage-v1`.

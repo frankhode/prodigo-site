@@ -44,3 +44,13 @@ test('portada preview is opt-in, restricted to its parent, and survives async pu
  }
  await scenario();await scenario({preview:false});await scenario({embedded:false});await scenario({origin:'https://example.com'});await scenario({fromParent:false});
 });
+
+test('Gulliver remains a public reading page without its old editing tools',async()=>{
+ const html=await readFile(new URL('historias/gulliver.html',root),'utf8');
+ assert.doesNotMatch(html,/localStorage|saveCollage|resetCollage|contentEditable|editor-toggle|\.editing/);
+ const dom=new JSDOM(html);
+ assert.match(dom.window.document.querySelector('h1').textContent,/Gulliver/);
+ assert.equal(dom.window.document.querySelectorAll('.reading > section').length,5);
+ assert.equal(dom.window.document.querySelector('a[href="../editor/"]'),null);
+ dom.window.close();
+});
