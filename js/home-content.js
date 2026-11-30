@@ -2,6 +2,7 @@ import {listPublications} from './editorial-api.js';
 import {cardData} from './editorial-content.js';
 (function(){
 const root=document.getElementById('home');
+let previewActive=false;
 function text(el,value){if(el&&value!==undefined)el.textContent=value}
 function image(el,url,alt){if(el){el.src=url||'';el.alt=alt||''}}
 function link(el,href,label){if(!el)return;if(href)el.setAttribute('href',href);if(label!==undefined){const span=el.querySelector('span');if(span&&el.classList.contains('cta')){el.firstChild.textContent=label+' ';}else el.textContent=label+' ↗'}}
@@ -26,7 +27,10 @@ function apply(data){if(!data||!Array.isArray(data.sections))return;const intro=
 root.querySelectorAll('[data-home-section],.intro ~ .container.section,.intro ~ .feature,.intro ~ .store').forEach(n=>{if(n!==hero)n.remove()});
 const frag=document.createDocumentFragment();data.sections.filter(s=>s.visible!==false).forEach(s=>frag.append(sectionNode(s)));root.append(frag)
 }
-async function load(){try{const r=await fetch('data/home.json',{cache:'no-store'});if(!r.ok)throw Error(r.status);const data=await r.json();apply(data);try{const publications=await listPublications({limit:6});for(const section of data.sections)if(section.id==='stories'){section.items=publications.map(row=>cardData(row,''));section.href='historias/'}apply(data)}catch{const section=root.querySelector('[data-home-section=stories] .stories');if(section)section.textContent='Las publicaciones no están disponibles en este momento.'}}catch(e){console.warn('No se pudo cargar la configuración de portada, usando contenido estático.',e)}}
-window.addEventListener('message',e=>{if(e.origin!==location.origin||!e.data||e.data.type!=='PRODIGO_PREVIEW')return;apply(e.data.payload)});
+async function load(){try{const r=await fetch('data/home.json',{cache:'no-store'});if(!r.ok)throw Error(r.status);const data=await r.json();if(previewActive)return;apply(data);try{const publications=await listPublications({limit:6});if(previewActive)return;for(const section of data.sections)if(section.id==='stories'){section.items=publications.map(row=>cardData(row,''));section.href='historias/'}apply(data)}catch{if(previewActive)return;const section=root.querySelector('[data-home-section=stories] .stories');if(section)section.textContent='Las publicaciones no están disponibles en este momento.'}}catch(e){console.warn('No se pudo cargar la configuración de portada, usando contenido estático.',e)}}
+window.addEventListener('message',e=>{
+ if(new URLSearchParams(location.search).get('preview')!=='portada'||window.parent===window||e.source!==window.parent||e.origin!=='https://frankhode.github.io'||!e.data||e.data.type!=='PRODIGO_PREVIEW')return;
+ previewActive=true;apply(e.data.payload);
+});
 load()
 })();

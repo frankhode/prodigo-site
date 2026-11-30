@@ -2,6 +2,10 @@
   "name": "prodigo-site",
   "private": true,
   "type": "module",
-  "scripts": {"test": "node --test test/*.test.js"},
-  "devDependencies": {"@electric-sql/pglite": "0.3.14", "jsdom": "26.1.0"}
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0"
+  }
 }
