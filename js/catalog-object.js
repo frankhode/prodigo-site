@@ -170,7 +170,11 @@ function clearMember() {
   for (const id of ['text-reader','lightbox']) if ($(id).open) $(id).close();
   $('reader-content').replaceChildren(); $('member-content').replaceChildren(); $('section-nav').replaceChildren();
   $('member-area').hidden = $('section-nav').hidden = true; $('account').textContent = 'Acceso del equipo'; revoke(state.urls); revoke(state.readerUrls);
-  if (state.public) renderObject(state.public); else { state.item = null; $('object').hidden = true; $('page-status').textContent = 'Esta pieza no está disponible en el catálogo público.'; }
+  if (state.public) renderObject(state.public); else {
+    state.item = null; state.photos = []; $('object').hidden = true; document.title = 'Catálogo · Pródigo';
+    for (const id of ['object-title','object-category','object-date','object-code','main-photo','thumbnails','summary-fields']) $(id).replaceChildren();
+    $('page-status').textContent = 'Esta pieza no está disponible en el catálogo público.';
+  }
 }
 async function loadMember() {
   if (!state.member) return;

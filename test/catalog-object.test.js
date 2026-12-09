@@ -29,7 +29,7 @@ function fakeFetch(calls, authorized = true) {
     return Response.json(rows);
   };
 }
-async function interfaceScenario(authenticated=false) {
+async function interfaceScenario(authenticated=false,publicAvailable=true) {
   const dom=new JSDOM(html,{url:'https://frankhode.github.io/prodigo-site/colecciones/objeto.html?codigo=P000014',pretendToBeVisual:true});
   const w=dom.window; const doc=w.document;
   w.HTMLElement.prototype.scrollIntoView=function(){}; w.HTMLElement.prototype.scrollTo=function(){};
@@ -38,7 +38,7 @@ async function interfaceScenario(authenticated=false) {
   const session={storageKey:'auth-key',get:()=>authenticated?token:null,resume:async()=>authenticated?member:null,session:async()=>authenticated?token:null,logout:async()=>{authenticated=false;},login:async()=>{authenticated=true;}};
   w.ProdigoSession=session;
   const client=memberClient(session,fakeFetch(calls));
-  const values={publicItem:async()=>publicRow,memberClient:()=>client,itemTitle:i=>[i.brand,i.model].filter(Boolean).join(' ')||i.category||i.code,itemHref:c=>'objeto.html?codigo='+c,photoURL,photoCount:i=>i.photo_count||1,isCode:c=>/^P\d{6}$/.test(c),relationEntries,fieldGroups:(await import('../js/catalog-data.js')).fieldGroups};
+  const values={publicItem:async()=>publicAvailable?publicRow:null,memberClient:()=>client,itemTitle:i=>[i.brand,i.model].filter(Boolean).join(' ')||i.category||i.code,itemHref:c=>'objeto.html?codigo='+c,photoURL,photoCount:i=>i.photo_count||1,isCode:c=>/^P\d{6}$/.test(c),relationEntries,fieldGroups:(await import('../js/catalog-data.js')).fieldGroups};
   const blobUrls=new Set();const URLMock={createObjectURL:()=>{const s='blob:fake-'+Math.random();blobUrls.add(s);return s;},revokeObjectURL:s=>blobUrls.delete(s)};
   new Function(...Object.keys(values),'document','location','globalThis','window','navigator','URL',source)(...Object.values(values),doc,w.location,w,w,{clipboard:{writeText:async()=>{}}},URLMock);
   for(let i=0;i<10;i++)await tick();
@@ -80,4 +80,12 @@ test('incoming and outgoing relations retain explicit relationship types without
  const documents=[{targetId:'P001300',relation:'Pertenece al ejemplar'}];
  const incoming=[{inventory_code:'P001300',payload:{documents:[{targetId:'P000014',relation:'Pertenece al ejemplar'}]}},{inventory_code:'P001301',payload:{documents:[{targetId:'P000014',relation:'No pertenece al ejemplar'}]}}];
  const result=relationEntries('P000014',{documents},incoming);assert.equal(result.length,2);assert.equal(result[1].code,'P001301');assert.equal(result[1].incoming,true);assert.equal(result[1].relation,'No pertenece al ejemplar');
+});
+
+test('a member-only related object removes its title, metadata and images on cross-tab logout',async()=>{
+ const {dom,w,doc}=await interfaceScenario(true,false);
+ assert.equal(doc.getElementById('object').hidden,false);assert.match(doc.getElementById('summary-fields').textContent,/Escritorio/);
+ w.dispatchEvent(new w.StorageEvent('storage',{key:'auth-key',newValue:null}));
+ assert.equal(doc.getElementById('object').hidden,true);assert.equal(doc.getElementById('summary-fields').textContent,'');assert.equal(doc.getElementById('object-title').textContent,'');assert.equal(doc.getElementById('thumbnails').children.length,0);assert.equal(doc.getElementById('main-photo').children.length,0);assert.equal(doc.getElementById('member-content').children.length,0);
+ dom.window.close();
 });
