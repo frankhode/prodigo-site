@@ -87,7 +87,7 @@ function renderObject(item, record = {}) {
   addFields($('summary-fields'), [
     ['Clase de objeto',item.category,'category'],['Marca',item.brand,'brand'],['Modelo',item.model,'model'],['Fecha',item.manufacture_date,'manufacture_date'],
     [Object.hasOwn(f,'Tipo') ? 'Versión' : 'Tipo',item.type,'type'],['Tipo',f.Tipo,'machine_type'],
-    [machine ? 'N.º de serie' : 'Numeración original',item.original_number,'original_number'],['Código de inventario',item.code,'code'],
+    [machine ? 'N.º de serie' : 'Numeración original',item.original_number,machine ? '' : 'original_number'],['Código de inventario',item.code],
     ['Color',f.Color,'color'],['País',f['País'] || f['País de fabricación'],'country'],['Sistema de funcionamiento',f['Sistema de funcionamiento'],'mechanism'],
     ['Idioma del teclado',f['Idioma del teclado'],'keyboard_language'],['Teclado',f['Distribución del teclado'] || f.Teclado,'keyboard_layout']
   ]);
