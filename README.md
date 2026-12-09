@@ -38,3 +38,13 @@ La vista previa incrustada utiliza `?preview=portada`: únicamente acepta mensaj
 Puede servirse en GitHub Pages o en cualquier hosting estático. La separación de aplicaciones prepara un futuro subdominio administrativo; mientras ambas usen frankhode.github.io comparten el mismo origen del navegador.
 
 El antiguo editor de composición incrustado en `historias/gulliver.html` se conserva en [Composición Gulliver del dashboard](https://frankhode.github.io/prodigo-dashboard/editor/gulliver.html), bajo «Otras versiones». El artículo del sitio queda solo para lectura; la copia administrativa conserva su borrador local `prodigo-gulliver-collage-v1`.
+
+## Fichas de catálogo
+
+`colecciones/objeto.html?codigo=P000014` abre una ficha con dirección propia. La grilla de Colecciones enlaza a estas fichas. La galería tiene tira de miniaturas, vista de todas las fotos, navegación por teclado y ampliación hasta 400 %.
+
+Los visitantes siguen consultando únicamente los campos y fotografías ya disponibles a través de `museum-catalog`. «Acceso del equipo» utiliza la sesión compartida de Pródigo; un miembro autorizado ve además los datos actuales del inventario, la catalogación de `machine_catalog_records`, sus relaciones salientes y entrantes y los textos enlazados mediante `research_links`. Las investigaciones se leen completas dentro de la ficha, con fuentes e imágenes privadas. Se conservan los tipos de relación registrados.
+
+`js/catalog-data.js` solo expone consultas GET a esos datos y al almacenamiento autenticado. Los permisos de Supabase permanecen vigentes; esta implementación no necesita migraciones ni modifica inventario, catálogo o investigaciones. `js/catalog-session.js` mantiene el mismo contrato y clave de almacenamiento de `ProdigoSession` del dashboard; sus únicas operaciones de escritura corresponden al inicio, renovación y cierre de sesión. Al salir o cambiar de cuenta se retiran los contenidos internos y se liberan las imágenes temporales.
+
+Las pruebas de la ficha cubren navegación de 38 fotografías, zoom, anonimato, lectura interna, representación segura de textos, relaciones bidireccionales y limpieza al cerrar sesión.

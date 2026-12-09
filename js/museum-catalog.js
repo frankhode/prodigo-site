@@ -6,11 +6,6 @@ const filterFields = [
   ['manufacture_date', 'Fecha'],
   ['type', 'Tipo'],
 ];
-const fields = [
-  ...filterFields,
-  ['original_number', 'N.º de serie / numeración original'],
-  ['code', 'Código de inventario'],
-];
 const byId = id => document.getElementById(id);
 const collator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
 const filters = new Map();
@@ -31,7 +26,6 @@ filterToggle.addEventListener('click', () => {
   const expanded = filterToggle.getAttribute('aria-expanded') === 'true';
   filterToggle.setAttribute('aria-expanded', String(!expanded));
 });
-const dialog = byId('catalog-detail');
 const order = byId('catalog-order');
 const thumbnailSize = byId('catalog-size');
 const sizes = ['small', 'medium', 'large'];
@@ -80,45 +74,9 @@ function showPhoto(container, item, lazy = false, image = 1) {
   container.replaceChildren(photo);
 }
 
-const gallery = byId('catalog-gallery');
-const previousPhoto = byId('catalog-photo-prev');
-const nextPhoto = byId('catalog-photo-next');
-let detailItem;
-let detailPhoto = 1;
-
-function renderDetailPhoto() {
-  const total = detailItem.photo_count || 1;
-  showPhoto(byId('catalog-detail-photo'), detailItem, false, detailPhoto);
-  gallery.hidden = total === 1;
-  byId('catalog-photo-position').textContent = `Foto ${detailPhoto} de ${total}`;
-  previousPhoto.disabled = detailPhoto <= 1;
-  nextPhoto.disabled = detailPhoto >= total;
-}
-previousPhoto.addEventListener('click', () => { detailPhoto--; renderDetailPhoto(); });
-nextPhoto.addEventListener('click', () => { detailPhoto++; renderDetailPhoto(); });
-
-function openDetail(item) {
-  byId('catalog-detail-title').textContent = titleOf(item);
-  detailItem = item;
-  detailPhoto = 1;
-  renderDetailPhoto();
-  const details = byId('catalog-detail-fields');
-  details.replaceChildren();
-  for (const [key, label] of fields) {
-    if (!item[key]) continue;
-    const term = document.createElement('dt');
-    const value = document.createElement('dd');
-    term.textContent = label;
-    value.textContent = item[key];
-    details.append(term, value);
-  }
-  dialog.showModal();
-  dialog.scrollTop = 0;
-}
-
 function photoCard(item) {
-  const button = document.createElement('button');
-  button.type = 'button';
+  const button = document.createElement('a');
+  button.href = 'colecciones/objeto.html?codigo=' + encodeURIComponent(item.code) + '&volver=' + encodeURIComponent(location.hash);
   button.className = 'catalog-thumbnail';
   button.setAttribute('aria-label', titleOf(item) + ' · ' + item.code);
   showPhoto(button, item, true);
@@ -126,7 +84,6 @@ function photoCard(item) {
   title.className = 'catalog-thumbnail-title';
   title.textContent = titleOf(item);
   button.append(title);
-  button.addEventListener('click', () => openDetail(item));
   return button;
 }
 
@@ -162,11 +119,6 @@ order.addEventListener('click', () => {
   visible = 24;
   render();
 });
-dialog.addEventListener('click', event => {
-  if (event.target === dialog) dialog.close();
-});
-dialog.addEventListener('close', () => byId('catalog-detail-photo').replaceChildren());
-
 function render() {
   const results = items.filter(item => matches(item)).sort(sortByDate);
   for (const [key, { label, input }] of filters) {
@@ -259,7 +211,6 @@ byId('catalog-retry').addEventListener('click', load);
 
 function onRoute() {
   const [route, query] = location.hash.slice(1).split('?');
-  if (dialog.open) dialog.close();
   if (route !== 'colecciones') return;
   requestedCategory = new URLSearchParams(query).get('tipo') || '';
   if (items) applyCategory();
