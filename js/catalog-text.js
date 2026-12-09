@@ -40,7 +40,7 @@ function render(data,g) {
   for (const item of related) {
     const card = el('article','related-card'); const cover = el('a','related-photo'); cover.href = itemHref(item.code); cover.setAttribute('aria-label','Abrir ficha de '+itemTitle(item));
     if (item.photo_path) { const img = el('img'); img.alt = itemTitle(item); img.loading = 'lazy'; cover.append(img); } else cover.textContent = 'Sin imagen';
-    const info = el('div','card-body'); const label = el('small'); const category = el(item.category ? 'a' : 'span','facet-link',item.category || 'Objeto'); if (item.category) category.href = searchHref('category',item.category); label.append(document.createTextNode(item.code+' · '),category);
+    const info = el('div','card-body'); const label = el('small'); const category = el(item.category ? 'a' : 'span','facet-link',item.category || 'Objeto'); if (item.category) { category.href = searchHref('category',item.category); category.target = '_blank'; category.rel = 'noopener noreferrer'; } label.append(document.createTextNode(item.code+' · '),category);
     const title = el('h3'); const a = el('a','',itemTitle(item)); a.href = itemHref(item.code); title.append(a); info.append(label,title);
     const link = links.find(l => l.object_code === item.code); if (link?.relation) info.append(el('p','',link.relation)); if (link?.note) info.append(el('p','',link.note));
     card.append(cover,info); $('text-objects').append(card); if (item.photo_path) photo(cover.querySelector('img'),item.photo_path,false,g);

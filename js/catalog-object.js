@@ -13,7 +13,7 @@ function button(text, action, className) { const b = el('button', className, tex
 function addFields(host, entries) {
   host.replaceChildren();
   for (const [label, value, field] of entries) if (value != null && String(value).trim()) { const row = el('div'); const dd = el('dd'); const href = field && searchHref(field,String(value));
-    if (href) { const link = el('a','facet-link',String(value)); link.href = href; link.title = 'Buscar por ' + label.toLocaleLowerCase('es'); dd.append(link); } else dd.textContent = String(value);
+    if (href) { const link = el('a','facet-link',String(value)); link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.title = 'Buscar por ' + label.toLocaleLowerCase('es') + ' (abre una pestaña nueva)'; dd.append(link); } else dd.textContent = String(value);
     row.append(el('dt','',label),dd); host.append(row); }
 }
 function objectURL(blob, bucket = state.urls) { const url = URL.createObjectURL(blob); bucket.add(url); return url; }
