@@ -61,7 +61,7 @@ export function memberClient(session, fetcher = fetch) {
   const inventoryFields = 'code,category,brand,model,manufacture_date,type,original_number,notes,guided_details,photo_path,extra_photos,destination';
   function inventory(codes) {
     const valid = [...new Set(codes.filter(isCode))]; if (!valid.length) return Promise.resolve([]);
-    return rows('inventory_items', {select:inventoryFields, code:'in.(' + valid.join(',') + ')', order:'code.asc'});
+    return rows('inventory_items', {select:inventoryFields, code:'in.(' + valid.join(',') + ')', order:'code.asc'}).then(items => items.map(item => ({...item, photo_count:item.photo_path ? 1 + (item.extra_photos?.length || 0) : 0})));
   }
   return {
     authorize,

@@ -11,7 +11,7 @@ const member = {user_id:'member-1',display_name:'Fran'};
 const token = {access_token:'test-token',user:{id:'member-1'}};
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const fixtures = {
-  inventory_items:[{...publicRow,notes:'Notas internas',destination:'museo',photo_path:'one/photo.jpg',extra_photos:[],guided_details:{fields:{'Tipo':'Escritorio','Color':'Negro'}}},{code:'P001300',category:'Manual',photo_path:'manual/photo.jpg'}],
+  inventory_items:[{...publicRow,notes:'Notas internas',destination:'museo',photo_path:'one/photo.jpg',extra_photos:Array.from({length:37},(_,i)=>'one/photo-'+i+'.jpg'),guided_details:{fields:{'Tipo':'Escritorio','Color':'Negro'}}},{code:'P001300',category:'Manual',photo_path:'manual/photo.jpg'}],
   machine_catalog_records:[{inventory_code:'P000014',payload:{manufacturer:'Underwood Typewriter Company',documents:[{targetId:'P001300',relation:'Pertenece al ejemplar',type:'Manual'}]}}],
   research_links:[{id:1,text_id:uuid,object_code:'P000014',relation:'Relacionado con',note:'Nota de vínculo'}],
   research_texts:[{id:uuid,code:'TX000014',title:'Historia de este ejemplar',body:'Texto de investigación\n\n<img src=x onerror=alert(1)>',sources:'Fuente documental',images:[]}]
@@ -63,7 +63,7 @@ test('a visitor gets all 38 photos, gallery navigation and zoom without private 
 });
 test('member documentation uses current inventory fields, reads texts safely and clears on logout',async()=>{
  const {dom,doc,calls}=await interfaceScenario(true);
- assert.equal(doc.getElementById('member-area').hidden,false);assert.match(doc.getElementById('summary-fields').textContent,/Escritorio/);
+ assert.equal(doc.getElementById('member-area').hidden,false);assert.equal(doc.querySelectorAll('#thumbnails button').length,38);assert.match(doc.getElementById('summary-fields').textContent,/Escritorio/);
  assert.match(doc.getElementById('member-content').textContent,/Underwood Typewriter Company/);assert.match(doc.getElementById('relaciones').textContent,/Pertenece al ejemplar/);
  doc.querySelector('.research-card').click();assert.equal(doc.getElementById('text-reader').open,true);assert.match(doc.getElementById('reader-content').textContent,/Texto de investigación/);assert.equal(doc.querySelector('#reader-content img'),null);assert.match(doc.getElementById('reader-content').textContent,/<img/);
  doc.getElementById('account').click();await tick();assert.equal(doc.getElementById('member-area').hidden,true);assert.equal(doc.getElementById('text-reader').open,false);assert.equal(doc.getElementById('member-content').textContent,'');assert.doesNotMatch(doc.getElementById('summary-fields').textContent,/Escritorio/);
