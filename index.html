@@ -32,28 +32,10 @@
 .catalog-thumbnail-title{position:absolute;inset:auto 0 0;padding:9px;background:#272421;color:var(--white);opacity:0;overflow-wrap:anywhere}
 .catalog-thumbnail:hover .catalog-thumbnail-title,.catalog-thumbnail:focus-visible .catalog-thumbnail-title{opacity:1}
 .catalog-photo-missing{display:grid;place-items:center;min-height:120px;color:var(--muted);font-size:13px}
-#catalog-detail{width:min(940px,calc(100% - 32px));max-height:90dvh;padding:0;border:1px solid var(--line);background:var(--paper);color:var(--ink)}
-#catalog-detail::backdrop{background:#181613b8}
-.catalog-detail-layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start}
-#catalog-detail-photo{background:#eeeae4}
-#catalog-detail-photo img{max-height:82dvh;object-fit:contain}
-.catalog-detail-layout:has(.catalog-gallery:not([hidden])) #catalog-detail-photo img{max-height:72dvh}
-.catalog-gallery:not([hidden]){display:flex;gap:14px;align-items:center;justify-content:center;padding:8px}
-.catalog-gallery button{min-width:44px;min-height:44px;background:var(--white);color:var(--ink);border:1px solid var(--line);font-size:18px}
-.catalog-gallery button:disabled{opacity:.4}
-.catalog-detail-body{padding:16px 24px 24px;overflow-wrap:anywhere}
-.catalog-detail-body form{text-align:right}
-.catalog-detail-body button{min-width:40px;min-height:40px;background:var(--white);border:1px solid var(--line);font-size:22px}
-.catalog-detail-body h2{font:400 24px/1.3 'Libre Baskerville',Georgia,serif}
-#catalog-detail-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 12px;font-size:14px}
-#catalog-detail-fields dt{color:var(--muted)}
-#catalog-detail-fields dd{margin:0}
 @media(max-width:600px){
   .catalog-grid{--thumb:130px}
   .catalog-grid[data-size="small"]{--thumb:85px}
   .catalog-grid[data-size="large"]{--thumb:210px}
-  .catalog-detail-layout{grid-template-columns:1fr}
-  .catalog-detail-body{grid-row:1;padding:10px 16px}
 }
 
 #catalog-filter-toggle{display:none}
@@ -104,23 +86,7 @@
 </button>
 </div>
 <div class="catalog-grid" id="listing" data-size="medium"></div><button id="catalog-more" type="button" hidden>Ver más piezas</button>
-<dialog id="catalog-detail" aria-labelledby="catalog-detail-title">
-<div class="catalog-detail-layout">
-<div>
-  <div id="catalog-detail-photo"></div>
-  <nav id="catalog-gallery" class="catalog-gallery" aria-label="Fotos del objeto" hidden>
-    <button type="button" id="catalog-photo-prev" aria-label="Foto anterior">←</button>
-    <span id="catalog-photo-position" aria-live="polite"></span>
-    <button type="button" id="catalog-photo-next" aria-label="Foto siguiente">→</button>
-  </nav>
-</div>
-<div class="catalog-detail-body">
-<form method="dialog"><button type="submit" aria-label="Cerrar ficha" autofocus>×</button></form>
-<h2 id="catalog-detail-title"></h2>
-<dl id="catalog-detail-fields"></dl>
-</div>
-</div>
-</dialog>
+
 </div><div id="genericArea" class="placeholder hidden"><p id="genericDescription"></p></div></div></div>
 </main><footer><div class="container"><div class="footer-grid"><a href="#inicio" class="brand">pródigo<span>Museo & colección</span></a><div class="footer-links"><a href="#museo">El museo</a><a href="#colecciones">Colecciones</a><a href="historias/">Historias</a><a href="#especiales">Especiales</a><a href="#tienda">Tienda</a></div></div><div class="small">© <span id="year"></span> Pródigo · Sitio en desarrollo. La portada incluye imágenes ilustrativas.</div></div></footer>
 <script>
@@ -151,4 +117,4 @@ function render() {
 window.addEventListener('hashchange', render);
 document.getElementById('year').textContent = new Date().getFullYear();
 render();
-</script><script type="module" src="js/home-content.js"></script><script type="module" src="js/museum-catalog.js?v=6"></script></body></html>
+</script><script type="module" src="js/home-content.js"></script><script type="module" src="js/museum-catalog.js?v=7"></script></body></html>
