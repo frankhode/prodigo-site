@@ -1,3 +1,4 @@
+import {catalogFacetKeys} from './catalog-search.js';
 export const endpoint = 'https://wgtircsltokentekqgdq.supabase.co/functions/v1/museum-catalog';
 const base = 'https://wgtircsltokentekqgdq.supabase.co';
 const key = 'sb_publishable_IiOilYnrWkqTHhvZSLeU_w_F2WS54gi';
@@ -11,7 +12,7 @@ export function photoURL(code, index = 1) {
 }
 export function itemTitle(item) {
   const f = item.guided_details?.fields || {};
-  return [item.brand, item.model].filter(Boolean).join(' ') || ['Título','Título o descripción','Nombre del objeto','Tema o retratado','Lugar o tema','Título o tema','Producto o servicio','Tema'].map(k => f[k]).find(v => typeof v === 'string' && v.trim()) || item.category || item.code;
+  return item.catalog?.documentTitle || [item.brand, item.model].filter(Boolean).join(' ') || ['Título','Título o descripción','Nombre del objeto','Tema o retratado','Lugar o tema','Título o tema','Producto o servicio','Tema'].map(k => f[k]).find(v => typeof v === 'string' && v.trim()) || item.category || item.code;
 }
 export function itemHref(code) { return 'objeto.html?codigo=' + encodeURIComponent(code); }
 export function photoCount(item) { return Number.isSafeInteger(item.photo_count) && item.photo_count >= 0 ? item.photo_count : 1; }
@@ -74,12 +75,32 @@ export function memberClient(session, fetcher = fetch) {
         rows('research_links', {select:'id,text_id,object_code,relation,note', object_code:'eq.' + code, order:'id.asc'})
       ]);
       const record = catalog[0]?.payload || {};
-      const relatedCodes = [...(record.documents || []).map(d => d.targetId), ...incoming.map(r => r.inventory_code)].filter(c => isCode(c) && c !== code);
-      const [related, texts] = await Promise.all([
-        inventory(relatedCodes),
-        links.length ? rows('research_texts', {select:'id,code,title,kind,author,body,sources,historical_date,images', id:'in.(' + [...new Set(links.map(l => l.text_id).filter(isUUID))].join(',') + ')', order:'code.asc'}) : []
+      const textIds = [...new Set(links.map(l => l.text_id).filter(isUUID))];
+      // A shared research text is a contextual connection, not a direct object relationship.
+      const [contextLinks, texts] = textIds.length ? await Promise.all([
+        rows('research_links', {select:'id,text_id,object_code,relation,note', text_id:'in.(' + textIds.join(',') + ')', object_code:'not.is.null', order:'id.asc'}),
+        rows('research_texts', {select:'id,code,title', id:'in.(' + textIds.join(',') + ')', order:'code.asc'})
+      ]) : [[],[]];
+      const relatedCodes = [...(record.documents || []).map(d => d.targetId), ...incoming.map(r => r.inventory_code), ...contextLinks.map(l => l.object_code)].filter(c => isCode(c) && c !== code);
+      const related = await inventory(relatedCodes);
+      return {item:items[0] || null, record, incoming, links, related, texts, contextLinks};
+    },
+    async searchIndex() {
+      const [items, catalog] = await Promise.all([
+        rows('inventory_items', {select:inventoryFields + ',photo_crop',order:'code.asc'}),
+        rows('machine_catalog_records', {select:'inventory_code,documentTitle:payload->>documentTitle,' + catalogFacetKeys.map(k => k + ':payload->>' + k).join(','),order:'inventory_code.asc'})
       ]);
-      return {item:items[0] || null, record, incoming, links, related, texts};
+      const byCode = new Map(catalog.map(r => [r.inventory_code,r]));
+      return items.map(item => ({...item,catalog:byCode.get(item.code) || {},internal:true,photo_count:item.photo_path ? 1+(item.extra_photos?.length || 0) : 0}));
+    },
+    async text(identifier) {
+      const filter = /^TX\d{6}$/.test(identifier || '') ? {code:'eq.' + identifier} : isUUID(identifier) ? {id:'eq.' + identifier} : null;
+      if (!filter) throw Error('Identificador de texto inválido.');
+      const [text] = await rows('research_texts', {select:'id,code,title,kind,author,body,sources,historical_date,images',...filter,order:'code.asc'});
+      if (!text) return null;
+      const links = await rows('research_links', {select:'id,text_id,object_code,related_text_id,relation,note',text_id:'eq.'+text.id,order:'id.asc'});
+      const related = await inventory(links.map(l => l.object_code).filter(isCode));
+      return {text,links,related};
     },
     async inventoryPhoto(path) {
       if (typeof path !== 'string' || !path || path.split('/').some(p => !p || p === '.' || p === '..')) throw Error('Ruta de foto inválida.');
@@ -91,13 +112,20 @@ export function memberClient(session, fetcher = fetch) {
     }
   };
 }
-export function relationEntries(code, record, incoming = []) {
+export function relationEntries(code, record, incoming = [], contextLinks = [], texts = []) {
   const entries = (record.documents || []).map(d => ({...d, code:isCode(d.targetId) ? d.targetId : '', incoming:false}));
   for (const row of incoming) {
     if (row.inventory_code === code) continue;
     for (const d of row.payload?.documents || []) if (d.targetId === code && !entries.some(e => e.code === row.inventory_code && e.relation === d.relation)) entries.push({...d, code:row.inventory_code, incoming:true});
   }
-  return entries;
+  const contextual = new Map();
+  for (const link of contextLinks) {
+    if (!isCode(link.object_code) || link.object_code === code || entries.some(e => e.code === link.object_code)) continue;
+    const text = texts.find(t => t.id === link.text_id); if (!text) continue;
+    if (!contextual.has(link.object_code)) contextual.set(link.object_code,{code:link.object_code,relation:'Vinculados a los mismos textos',contextual:true,via:[]});
+    const entry = contextual.get(link.object_code); if (!entry.via.some(t => t.id === text.id)) entry.via.push(text);
+  }
+  return [...entries,...contextual.values()];
 }
 export const fieldGroups = [
   ['Fabricación y características', [['manufacturer','Fabricante'],['designer','Diseñador'],['modelFrom','Inicio de fabricación del modelo'],['modelTo','Fin de fabricación del modelo'],['productionQuantity','Cantidad producida'],['patents','Patentes'],['dimensions','Dimensiones (cm)'],['weight','Peso (kg)'],['materials','Materiales'],['body','Cuerpo'],['base','Base'],['keys','Teclas'],['lid','Tapa'],['case','Funda / estuche'],['paint','Acabado'],['ribbon','Carrete y cinta'],['components','Componentes'],['accessories','Accesorios'],['parts','Partes'],['typeface','Tipografía'],['typeCard','Muestra de caracteres'],['datingSource','Criterio de datación'],['modelNotes','Notas del modelo'],['collection','Colección'],['observations2','Observaciones']]],

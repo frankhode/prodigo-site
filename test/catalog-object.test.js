@@ -4,16 +4,16 @@ import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
 import {publicItem,memberClient,relationEntries,photoURL} from '../js/catalog-data.js';
 const html = await readFile(new URL('../colecciones/objeto.html',import.meta.url),'utf8');
-const source = (await readFile(new URL('../js/catalog-object.js',import.meta.url),'utf8')).replace(/^import .*;\n/,'');
+const source = (await readFile(new URL('../js/catalog-object.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
 const publicRow = {code:'P000014',category:'Máquina de escribir',brand:'Underwood',model:'5',manufacture_date:'1916',type:'Standard',original_number:'136805/2',photo_count:38};
 const uuid='00000000-0000-0000-0000-000000000014';
 const member = {user_id:'member-1',display_name:'Fran'};
 const token = {access_token:'test-token',user:{id:'member-1'}};
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const fixtures = {
-  inventory_items:[{...publicRow,notes:'Notas internas',destination:'museo',photo_path:'one/photo.jpg',extra_photos:Array.from({length:37},(_,i)=>'one/photo-'+i+'.jpg'),guided_details:{fields:{'Tipo':'Escritorio','Color':'Negro'}}},{code:'P001300',category:'Manual',photo_path:'manual/photo.jpg'}],
+  inventory_items:[{...publicRow,notes:'Notas internas',destination:'museo',photo_path:'one/photo.jpg',extra_photos:Array.from({length:37},(_,i)=>'one/photo-'+i+'.jpg'),guided_details:{fields:{'Tipo':'Escritorio','Color':'Negro'}}},{code:'P001300',category:'Manual',photo_path:'manual/photo.jpg'},{code:'P001301',category:'Fotografía',photo_path:'context/photo.jpg',guided_details:{fields:{'Título':'Estudio del importador'}}}],
   machine_catalog_records:[{inventory_code:'P000014',payload:{manufacturer:'Underwood Typewriter Company',documents:[{targetId:'P001300',relation:'Pertenece al ejemplar',type:'Manual'}]}}],
-  research_links:[{id:1,text_id:uuid,object_code:'P000014',relation:'Relacionado con',note:'Nota de vínculo'}],
+  research_links:[{id:1,text_id:uuid,object_code:'P000014',relation:'Relacionado con',note:'Nota de vínculo'},{id:2,text_id:uuid,object_code:'P001301',relation:'Ilustra',note:'Objeto del mismo estudio'}],
   research_texts:[{id:uuid,code:'TX000014',title:'Historia de este ejemplar',body:'Texto de investigación\n\n<img src=x onerror=alert(1)>',sources:'Fuente documental',images:[]}]
 };
 function fakeFetch(calls, authorized = true) {
@@ -25,7 +25,9 @@ function fakeFetch(calls, authorized = true) {
     const table = url.pathname.split('/').at(-1);
     let rows = fixtures[table] || [];
     if (table==='machine_catalog_records' && url.searchParams.has('payload->documents')) rows=[];
-    if (table==='inventory_items') rows = rows.filter(r => url.searchParams.get('code').includes(r.code));
+    if (table==='inventory_items' && url.searchParams.has('code')) rows = rows.filter(r => url.searchParams.get('code').includes(r.code));
+    if (table==='research_links') { const object = url.searchParams.get('object_code'); if (object?.startsWith('eq.')) rows = rows.filter(r => r.object_code === object.slice(3)); }
+    if (table==='research_texts' && !url.searchParams.get('select').includes('body')) rows = rows.map(({id,code,title}) => ({id,code,title}));
     return Response.json(rows);
   };
 }
@@ -38,7 +40,7 @@ async function interfaceScenario(authenticated=false,publicAvailable=true) {
   const session={storageKey:'auth-key',get:()=>authenticated?token:null,resume:async()=>authenticated?member:null,session:async()=>authenticated?token:null,logout:async()=>{authenticated=false;},login:async()=>{authenticated=true;}};
   w.ProdigoSession=session;
   const client=memberClient(session,fakeFetch(calls));
-  const values={publicItem:async()=>publicAvailable?publicRow:null,memberClient:()=>client,itemTitle:i=>[i.brand,i.model].filter(Boolean).join(' ')||i.category||i.code,itemHref:c=>'objeto.html?codigo='+c,photoURL,photoCount:i=>i.photo_count||1,isCode:c=>/^P\d{6}$/.test(c),relationEntries,fieldGroups:(await import('../js/catalog-data.js')).fieldGroups};
+  const values={...(await import('../js/catalog-search.js')),publicItem:async()=>publicAvailable?publicRow:null,memberClient:()=>client,itemTitle:i=>[i.brand,i.model].filter(Boolean).join(' ')||i.category||i.code,itemHref:c=>'objeto.html?codigo='+c,photoURL,photoCount:i=>i.photo_count||1,isCode:c=>/^P\d{6}$/.test(c),relationEntries,fieldGroups:(await import('../js/catalog-data.js')).fieldGroups};
   const blobUrls=new Set();const URLMock={createObjectURL:()=>{const s='blob:fake-'+Math.random();blobUrls.add(s);return s;},revokeObjectURL:s=>blobUrls.delete(s)};
   new Function(...Object.keys(values),'document','location','globalThis','window','navigator','URL',source)(...Object.values(values),doc,w.location,w,w,{clipboard:{writeText:async()=>{}}},URLMock);
   for(let i=0;i<10;i++)await tick();
@@ -65,8 +67,10 @@ test('member documentation uses current inventory fields, reads texts safely and
  const {dom,doc,calls}=await interfaceScenario(true);
  assert.equal(doc.getElementById('member-area').hidden,false);assert.equal(doc.querySelectorAll('#thumbnails button').length,38);assert.match(doc.getElementById('summary-fields').textContent,/Escritorio/);
  assert.match(doc.getElementById('member-content').textContent,/Underwood Typewriter Company/);assert.match(doc.getElementById('relaciones').textContent,/Pertenece al ejemplar/);
- doc.querySelector('.research-card').click();assert.equal(doc.getElementById('text-reader').open,true);assert.match(doc.getElementById('reader-content').textContent,/Texto de investigación/);assert.equal(doc.querySelector('#reader-content img'),null);assert.match(doc.getElementById('reader-content').textContent,/<img/);
- doc.getElementById('account').click();await tick();assert.equal(doc.getElementById('member-area').hidden,true);assert.equal(doc.getElementById('text-reader').open,false);assert.equal(doc.getElementById('member-content').textContent,'');assert.doesNotMatch(doc.getElementById('summary-fields').textContent,/Escritorio/);
+ const textLink=doc.querySelector('.research-link');assert.equal(textLink.tagName,'A');assert.match(textLink.href,/texto.html\?texto=TX000014/);assert.equal(textLink.textContent,'Historia de este ejemplar↗');assert.doesNotMatch(doc.getElementById('investigaciones').textContent,/Texto de investigación|Nota de vínculo/);
+ assert.match(doc.getElementById('relaciones').textContent,/Vinculados a los mismos textos/);assert.ok(doc.querySelector('#relaciones a[href="objeto.html?codigo=P001301"]'));
+ const color=[...doc.querySelectorAll('#summary-fields a')].find(a=>a.textContent==='Negro');assert.equal(new URL(color.href).hash,'#colecciones?color=Negro');
+ doc.getElementById('account').click();await tick();assert.equal(doc.getElementById('member-area').hidden,true);assert.equal(doc.getElementById('member-content').textContent,'');assert.doesNotMatch(doc.getElementById('summary-fields').textContent,/Escritorio/);
  assert.ok(calls.length>=6);dom.window.close();
 });
 test('private client refuses anonymous, changed-account and permission-denied reads',async()=>{

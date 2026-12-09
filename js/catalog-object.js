@@ -1,4 +1,5 @@
-import {publicItem, memberClient, itemTitle, itemHref, photoURL, photoCount, isCode, relationEntries, fieldGroups} from './catalog-data.js';
+import {publicItem, memberClient, itemTitle, itemHref, photoURL, photoCount, isCode, relationEntries, fieldGroups} from './catalog-data.js?v=2';
+import {searchHref, searchable, textHref} from './catalog-search.js';
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const code = params.get('codigo');
@@ -6,12 +7,14 @@ const returnRoute = params.get('volver');
 if (returnRoute && /^#colecciones(?:\?.*)?$/.test(returnRoute)) $('back').href = '../' + returnRoute;
 const session = globalThis.ProdigoSession;
 const api = memberClient(session);
-const state = {item:null, public:null, member:null, photos:[], photo:0, zoom:1, generation:0, urls:new Set(), readerUrls:new Set(), dossier:null, observers:new Set()};
+const state = {item:null, public:null, member:null, photos:[], photo:0, zoom:1, generation:0, urls:new Set(), dossier:null, observers:new Set()};
 function el(tag, className, text) { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; }
 function button(text, action, className) { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', action); return b; }
 function addFields(host, entries) {
   host.replaceChildren();
-  for (const [label, value] of entries) if (value != null && String(value).trim()) { const row = el('div'); row.append(el('dt','',label),el('dd','',String(value))); host.append(row); }
+  for (const [label, value, field] of entries) if (value != null && String(value).trim()) { const row = el('div'); const dd = el('dd'); const href = field && searchHref(field,String(value));
+    if (href) { const link = el('a','facet-link',String(value)); link.href = href; link.title = 'Buscar por ' + label.toLocaleLowerCase('es'); dd.append(link); } else dd.textContent = String(value);
+    row.append(el('dt','',label),dd); host.append(row); }
 }
 function objectURL(blob, bucket = state.urls) { const url = URL.createObjectURL(blob); bucket.add(url); return url; }
 function revoke(bucket) { for (const url of bucket) URL.revokeObjectURL(url); bucket.clear(); }
@@ -82,11 +85,11 @@ function renderObject(item, record = {}) {
   const machine = /máquina.*escribir/i.test(item.category || '');
   const f = state.member ? item.guided_details?.fields || {} : {};
   addFields($('summary-fields'), [
-    ['Clase de objeto',item.category],['Marca',item.brand],['Modelo',item.model],['Fecha',item.manufacture_date],
-    [Object.hasOwn(f,'Tipo') ? 'Versión' : 'Tipo',item.type],['Tipo',f.Tipo],
-    [machine ? 'N.º de serie' : 'Numeración original',item.original_number],['Código de inventario',item.code],
-    ['Color',f.Color],['País',f['País'] || f['País de fabricación']],['Sistema de funcionamiento',f['Sistema de funcionamiento']],
-    ['Idioma del teclado',f['Idioma del teclado']],['Teclado',f['Distribución del teclado'] || f.Teclado]
+    ['Clase de objeto',item.category,'category'],['Marca',item.brand,'brand'],['Modelo',item.model,'model'],['Fecha',item.manufacture_date,'manufacture_date'],
+    [Object.hasOwn(f,'Tipo') ? 'Versión' : 'Tipo',item.type,'type'],['Tipo',f.Tipo,'machine_type'],
+    [machine ? 'N.º de serie' : 'Numeración original',item.original_number,'original_number'],['Código de inventario',item.code,'code'],
+    ['Color',f.Color,'color'],['País',f['País'] || f['País de fabricación'],'country'],['Sistema de funcionamiento',f['Sistema de funcionamiento'],'mechanism'],
+    ['Idioma del teclado',f['Idioma del teclado'],'keyboard_language'],['Teclado',f['Distribución del teclado'] || f.Teclado,'keyboard_layout']
   ]);
   setPhotos(item,record);
 }
@@ -104,16 +107,16 @@ function renderCatalog(data) {
   const guided = Object.entries(state.item.guided_details?.fields || {}).filter(([k,v]) => !['Tipo','Color','País','País de fabricación','Sistema de funcionamiento','Idioma del teclado','Distribución del teclado','Teclado'].includes(k) && v != null && String(v).trim());
   const defined = [['Identificación y notas',identification],...fieldGroups];
   for (const [title, fields] of defined) {
-    const entries = fields.filter(([k]) => record[k] != null && String(record[k]).trim()).map(([k,label]) => [label,record[k]]);
+    const entries = fields.filter(([k]) => record[k] != null && String(record[k]).trim()).map(([k,label]) => [label,record[k],searchable('catalog.'+k,record[k]) ? 'catalog.'+k : '']);
     if (entries.length) groups.push([title,entries]);
   }
-  if (guided.length) groups.unshift(['Descripción de inventario',guided]);
+  if (guided.length) groups.unshift(['Descripción de inventario',guided.map(([k,value]) => [k,value,'guided.'+k])]);
   if (!groups.length) return;
   const s = section('catalogacion','Catalogación');
   for (const [title, entries] of groups) { const group = el('div','catalog-group'); const dl = el('dl'); addFields(dl,entries); group.append(el('h3','',title),dl); s.append(group); }
 }
 function renderRelations(data) {
-  const entries = relationEntries(code,data.record,data.incoming);
+  const entries = relationEntries(code,data.record,data.incoming,data.contextLinks,data.texts);
   if (!entries.length && !data.record.observations5) return;
   const s = section('relaciones','Objetos y documentos relacionados',entries.length);
   const grouped = new Map();
@@ -123,9 +126,14 @@ function renderRelations(data) {
     for (const entry of rows) {
       const item = data.related.find(r => r.code === entry.code);
       const card = el('article','related-card');
-      const photo = el('div','related-photo'); photo.textContent = 'Sin imagen';
+      const photo = el(entry.code ? 'a' : 'div','related-photo'); photo.textContent = 'Sin imagen';
+      if (entry.code) { photo.href = itemHref(entry.code); photo.setAttribute('aria-label','Abrir ficha de ' + (item ? itemTitle(item) : entry.code)); }
       if (item?.photo_path) image(photo,privatePhoto(item.photo_path),itemTitle(item),true);
-      const body = el('div','card-body'); body.append(el('small','',[entry.code,entry.type || item?.category].filter(Boolean).join(' · ')),el('h3','',item ? itemTitle(item) : entry.title || entry.reference || entry.code || 'Documento asociado'));
+      const body = el('div','card-body'); body.append(el('small','',[entry.code,entry.type || item?.category].filter(Boolean).join(' · ')),el('h3',''));
+      const title = item ? itemTitle(item) : entry.title || entry.reference || entry.code || 'Documento asociado';
+      const heading = body.querySelector('h3');
+      if (entry.code) { const a = el('a','',title); a.href = itemHref(entry.code); heading.append(a); } else heading.textContent = title;
+      if (entry.via?.length) { const via = el('p','relation-via','A través de: '); for (const [i,text] of entry.via.entries()) { if (i) via.append(document.createTextNode(' · ')); const a = el('a','facet-link',text.title); a.href = textHref(text,code); via.append(a); } body.append(via); }
       for (const text of [item?.manufacture_date || entry.date,entry.notes,entry.incoming ? 'Vínculo desde este objeto hacia el ejemplar.' : '']) if (text) body.append(el('p','',text));
       if (entry.code) { const a = el('a','card-action','Abrir ficha ↗'); a.href = itemHref(entry.code); body.append(a); }
       else if (/^https?:\/\//i.test(entry.reference || '')) { const a = el('a','card-action','Consultar referencia ↗'); a.href = entry.reference; a.rel = 'noopener noreferrer'; body.append(a); }
@@ -135,41 +143,21 @@ function renderRelations(data) {
   }
   if (data.record.observations5) s.append(el('p','reader-sources',data.record.observations5));
 }
-function readText(text) {
-  revoke(state.readerUrls); const generation = state.generation; const host = $('reader-content'); host.replaceChildren();
-  host.append(el('span','eyebrow',[text.code,text.kind].filter(Boolean).join(' · ')));
-  const title = el('h2','',text.title); title.id = 'reader-title'; host.append(title,el('p','reader-meta',[text.author,text.historical_date].filter(Boolean).join(' · ')));
-  host.append(el('div','reader-body',text.body || 'Este texto todavía no tiene contenido.'));
-  if (text.sources) { const sources = el('section','reader-sources'); sources.append(el('h3','','Fuentes y referencias'),el('div','',text.sources)); host.append(sources); }
-  const photos = el('div','reader-images');
-  for (const source of text.images || []) {
-    const figure = el('figure'); const img = el('img'); img.alt = source.caption || text.title; img.loading = 'lazy';
-    figure.append(img); if (source.caption) figure.append(el('figcaption','',source.caption)); photos.append(figure);
-    api.researchPhoto(source.path).then(blob => { if (generation === state.generation && $('text-reader').open && img.isConnected) img.src = objectURL(blob,state.readerUrls); }).catch(() => { if (img.isConnected) img.replaceWith(el('span','photo-missing','Imagen no disponible')); });
-  }
-  host.append(photos); $('text-reader').showModal(); $('text-reader').scrollTop = 0;
-}
 function renderTexts(data) {
   if (!data.texts.length) return;
-  const s = section('investigaciones','Textos e investigaciones',data.texts.length); const list = el('div','research-list');
+  const s = section('investigaciones','Textos e investigaciones',data.texts.length); const list = el('ul','research-titles');
   for (const text of data.texts) {
-    const relation = data.links.find(l => l.text_id === text.id);
-    const card = button('',() => readText(text),'research-card');
-    card.append(el('small','',[text.code,text.kind].filter(Boolean).join(' · ')),el('h3','',text.title));
-    if (text.author || text.historical_date) card.append(el('small','',[text.author,text.historical_date].filter(Boolean).join(' · ')));
-    if (text.body) card.append(el('p','',text.body.slice(0,220) + (text.body.length > 220 ? '…' : '')));
-    if (relation?.relation) card.append(el('small','',relation.relation));
-    if (relation?.note) card.append(el('p','',relation.note));
-    card.append(el('span','card-action','Leer texto completo →')); list.append(card);
+    const li = el('li'); const link = el('a','research-link'); link.href = textHref(text,code);
+    link.append(el('span','',text.title),el('span','research-arrow','↗')); li.append(link); list.append(li);
   }
   s.append(list);
 }
 function clearMember() {
   for (const observer of state.observers) observer.disconnect(); state.observers.clear();
   state.generation++; state.dossier = null; state.member = null;
-  for (const id of ['text-reader','lightbox']) if ($(id).open) $(id).close();
-  $('reader-content').replaceChildren(); $('member-content').replaceChildren(); $('section-nav').replaceChildren();
-  $('member-area').hidden = $('section-nav').hidden = true; $('account').textContent = 'Acceso del equipo'; revoke(state.urls); revoke(state.readerUrls);
+  if ($('lightbox').open) $('lightbox').close();
+  $('member-content').replaceChildren(); $('section-nav').replaceChildren();
+  $('member-area').hidden = $('section-nav').hidden = true; $('account').textContent = 'Acceso del equipo'; revoke(state.urls);
   if (state.public) renderObject(state.public); else {
     state.item = null; state.photos = []; $('object').hidden = true; document.title = 'Catálogo · Pródigo';
     for (const id of ['object-title','object-category','object-date','object-code','main-photo','thumbnails','summary-fields']) $(id).replaceChildren();
@@ -216,13 +204,11 @@ $('zoom-out').onclick = () => { state.zoom = Math.max(1,state.zoom-.5); applyZoo
 $('zoom-reset').onclick = () => { state.zoom = 1; applyZoom(); $('zoom-pane').scrollTo(0,0); };
 $('gallery-toggle').onclick = () => { const expanded = $('thumbnails').classList.toggle('expanded'); $('gallery-toggle').setAttribute('aria-expanded',String(expanded)); $('gallery-toggle').textContent = expanded ? 'Ver tira' : 'Ver todas'; };
 document.addEventListener('keydown',event => {
-  if (!state.item || $('login').open || $('text-reader').open || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (!state.item || $('login').open || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || event.altKey || event.ctrlKey || event.metaKey) return;
   if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key) || event.target.closest('#member-content,#account')) return;
   event.preventDefault(); selectPhoto(event.key === 'Home' ? 0 : event.key === 'End' ? state.photos.length-1 : state.photo + (event.key === 'ArrowRight' ? 1 : -1));
 });
-$('reader-close').onclick = () => $('text-reader').close();
-$('text-reader').addEventListener('close',() => { $('reader-content').replaceChildren(); revoke(state.readerUrls); });
-for (const id of ['login','text-reader']) $(id).addEventListener('click',event => { if (event.target === $(id)) $(id).close(); });
+for (const id of ['login']) $(id).addEventListener('click',event => { if (event.target === $(id)) $(id).close(); });
 $('account').onclick = async () => {
   if (state.member) { $('account').disabled = true; clearMember(); try { await session.logout(); } catch { $('page-status').textContent = 'Se cerró el acceso en este navegador. No se pudo confirmar el cierre en el servidor.'; } finally { $('account').disabled = false; } return; }
   $('login-status').textContent = ''; $('login').showModal();

@@ -1,24 +1,33 @@
+import {memberClient} from './catalog-data.js?v=2';
+import {fieldValue,fieldLabel,isPrivateField,matchesSelection,parseSelection,selectionHash} from './catalog-search.js';
 const endpoint = 'https://wgtircsltokentekqgdq.supabase.co/functions/v1/museum-catalog';
 const filterFields = [
   ['category', 'Clase de objeto'],
   ['brand', 'Marca'],
   ['model', 'Modelo'],
   ['manufacture_date', 'Fecha'],
-  ['type', 'Tipo'],
+  ['type', 'Tipo / versión'],
+  ['color', 'Color'],
+  ['country', 'País'],
 ];
 const byId = id => document.getElementById(id);
 const collator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
 const filters = new Map();
 let items;
 let selection = {};
-let requestedCategory = '';
+let publicItems;
+let internal = false;
+let internalState = 'guest';
+let memberLoading = false;
+let generation = 0;
+const photoCache = new Map();
+const photoURLs = new Set();
+const session = globalThis.ProdigoSession;
+const api = memberClient(session);
 let visible = 24;
 let loading = false;
 
-function matches(item, except) {
-  return Object.entries(selection).every(([key, value]) =>
-    key === except || item[key] === value);
-}
+function matches(item, except) { return matchesSelection(item,selection,except); }
 
 const listing = byId('listing');
 const filterToggle = byId('catalog-filter-toggle');
@@ -38,10 +47,11 @@ function labelControl(button, label) {
 }
 
 function titleOf(item) {
-  return [item.brand, item.model].filter(Boolean).join(' ') || item.category;
+  return item.catalog?.documentTitle || [item.brand, item.model].filter(Boolean).join(' ') || item.category;
 }
 
 function showPhoto(container, item, lazy = false, image = 1) {
+  if (item.internal && !item.photo_path) { container.replaceChildren(Object.assign(document.createElement('span'),{className:'catalog-photo-missing',textContent:'Sin foto'})); return; }
   const photo = document.createElement('img');
   photo.alt = lazy ? '' : titleOf(item);
   if (lazy) photo.loading = 'lazy';
@@ -54,7 +64,13 @@ function showPhoto(container, item, lazy = false, image = 1) {
   const url = new URL(endpoint);
   url.searchParams.set('foto',item.code);
   if (image > 1) url.searchParams.set('imagen',image);
-  photo.src = url;
+  if (item.internal && item.photo_path) {
+    const g = generation; const path = item.photo_path;
+    let pending = photoCache.get(path);
+    if (!pending) { pending = api.inventoryPhoto(path).then(blob => { if (g !== generation) throw Error('La sesión cambió.'); const src = URL.createObjectURL(blob); photoURLs.add(src); return src; }); photoCache.set(path,pending); }
+    pending.then(src => { if (g === generation && photo.isConnected) photo.src = src; }).catch(() => { photoCache.delete(path); if (photo.isConnected) photo.replaceWith(Object.assign(document.createElement('span'),{className:'catalog-photo-missing',textContent:'Foto no disponible'})); });
+  } else if (!item.internal) photo.src = url;
+  else photo.replaceWith(Object.assign(document.createElement('span'),{className:'catalog-photo-missing',textContent:'Sin foto'}));
   const crop = item.photo_crop;
   if (lazy && Array.isArray(crop) && crop.length === 4 && crop.every(Number.isFinite)) {
     const [x,y,width,height] = crop;
@@ -120,11 +136,12 @@ order.addEventListener('click', () => {
   render();
 });
 function render() {
-  const results = items.filter(item => matches(item)).sort(sortByDate);
+  const needsMember = Object.keys(selection).some(isPrivateField);
+  const results = needsMember && !internal ? [] : items.filter(item => matches(item)).sort(sortByDate);
   for (const [key, { label, input }] of filters) {
     const counts = new Map();
     for (const item of items) {
-      const value = item[key];
+      const value = fieldValue(item,key);
       if (value && matches(item, key)) counts.set(value, (counts.get(value) || 0) + 1);
     }
     input.replaceChildren(new Option('Cualquiera', ''));
@@ -135,23 +152,41 @@ function render() {
       input.add(new Option(selection[key] + ' (0)', selection[key]));
     }
     input.value = selection[key] || '';
-    label.hidden = counts.size === 0 && !selection[key];
+    label.hidden = (counts.size === 0 && !selection[key]) || isPrivateField(key) && !internal && !selection[key];
   }
   byId('catalog-status').textContent = results.length
     ? results.length + (results.length === 1 ? ' pieza' : ' piezas')
     : Object.keys(selection).length ? 'No hay piezas con estos filtros.' : 'Todavía no hay piezas en el catálogo.';
+  if (needsMember && !internal) byId('catalog-status').textContent = internalState === 'loading' ? 'Buscando en la documentación interna…' : internalState === 'error' ? 'No se pudo completar la búsqueda interna. Volvé a intentar.' : 'Ingresá a Pródigo para buscar por este dato interno.';
+  byId('catalog-access').hidden = !needsMember || internal || internalState !== 'guest';
+  byId('catalog-scope').textContent = internal ? 'Consulta interna' : '';
+  const chips = byId('catalog-active-filters'); chips.replaceChildren();
+  for (const [key,value] of Object.entries(selection)) { const chip = document.createElement('button'); chip.type = 'button'; chip.textContent = fieldLabel(key)+': '+value+' ×'; chip.setAttribute('aria-label','Quitar filtro '+fieldLabel(key)); chip.onclick = () => { const next = {...selection}; delete next[key]; location.hash = selectionHash(next); }; chips.append(chip); }
   const activeFilters = Object.keys(selection).length;
   filterToggle.firstChild.textContent = activeFilters ? `Filtros (${activeFilters}) ` : 'Filtros ';
   byId('catalog-clear').hidden = !activeFilters;
   byId('catalog-more').hidden = visible >= results.length;
+  byId('catalog-retry').hidden = internalState !== 'error' || !needsMember;
   byId('listing').replaceChildren(...results.slice(0, visible).map(photoCard));
 }
 
-function applyCategory() {
-  const category = requestedCategory === 'Máquinas de escribir' ? 'Máquina de escribir' : requestedCategory;
-  selection = category ? { category } : {};
-  visible = 24;
-  render();
+function applyRoute() { selection = parseSelection(location.hash); visible = 24; render(); }
+function clearInternal() {
+  generation++; internal = false; internalState = 'guest'; memberLoading = false;
+  for (const url of photoURLs) URL.revokeObjectURL(url); photoURLs.clear(); photoCache.clear();
+  if (publicItems) { items = publicItems; render(); }
+}
+async function loadInternal() {
+  if (memberLoading || internal || !session || !items) return;
+  memberLoading = true; const g = generation;
+  try {
+    const member = await api.authorize(); if (g !== generation) return;
+    if (!member) { internalState = 'guest'; return; }
+    internalState = 'loading'; render();
+    const rows = await api.searchIndex(); if (g !== generation) return;
+    items = rows; internal = true; internalState = 'ready'; render();
+  } catch { if (g === generation) { internalState = 'error'; render(); } }
+  finally { if (g === generation) { memberLoading = false; render(); } }
 }
 
 async function load() {
@@ -172,8 +207,9 @@ async function load() {
       if (page.next && cursor && page.next <= cursor) throw Error('Paginación inválida');
       cursor = page.next;
     } while (cursor);
-    items = rows;
-    applyCategory();
+    publicItems = rows; items = internal ? items : rows;
+    applyRoute();
+    await loadInternal();
   } catch {
     byId('catalog-status').textContent = 'El catálogo no está disponible en este momento.';
     byId('catalog-retry').hidden = false;
@@ -190,31 +226,28 @@ for (const [key, name] of filterFields) {
   input.addEventListener('change', () => {
     if (input.value) selection[key] = input.value;
     else delete selection[key];
-    visible = 24;
-    render();
+    location.hash = selectionHash(selection);
   });
   filters.set(key, { label, input });
   byId('catalog-filters').append(label);
 }
 
-byId('catalog-clear').addEventListener('click', () => {
-  if (requestedCategory) location.hash = 'colecciones';
-  else applyCategory();
-});
+byId('catalog-clear').addEventListener('click', () => { location.hash = 'colecciones'; });
 byId('catalog-more').addEventListener('click', () => {
   const previous = visible;
   visible += 24;
   render();
   listing.children[previous]?.focus();
 });
-byId('catalog-retry').addEventListener('click', load);
+byId('catalog-retry').addEventListener('click', () => publicItems ? loadInternal() : load());
 
 function onRoute() {
   const [route, query] = location.hash.slice(1).split('?');
   if (route !== 'colecciones') return;
-  requestedCategory = new URLSearchParams(query).get('tipo') || '';
-  if (items) applyCategory();
+  if (items) { applyRoute(); loadInternal(); }
   else load();
 }
 window.addEventListener('hashchange', onRoute);
+window.addEventListener('storage',event => { if (session && (event.key === session.storageKey || event.key === null)) { clearInternal(); if (event.newValue) loadInternal(); } });
+document.addEventListener('visibilitychange',() => { if (document.visibilityState !== 'visible' || !session) return; if (!session.get()) clearInternal(); else if (!internal) loadInternal(); });
 onRoute();
