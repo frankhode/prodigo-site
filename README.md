@@ -52,3 +52,11 @@ Las pruebas de la ficha cubren navegación de 38 fotografías, zoom, anonimato, 
 Los valores descriptivos de la ficha son enlaces de búsqueda cuando el campo se puede comparar: marca, modelo, color, país, fabricante y otras características. Los filtros se codifican en `#colecciones?...`, se combinan y pueden quitarse individualmente. Los antiguos enlaces `?tipo=...` siguen siendo compatibles. Las búsquedas públicas usan los mismos datos públicos; los filtros internos usan un índice consultado con la sesión de miembro, cuyos datos y fotos se retiran al cerrar sesión.
 
 Los textos aparecen únicamente como títulos en la ficha. `colecciones/texto.html?texto=TX000014` es su dirección estable de lectura, protegida por la sesión de Pródigo. El cuerpo y las imágenes solo se cargan al abrir el texto. La ficha distingue las relaciones directas del catalogador de los objetos que comparten un texto de investigación, presentados bajo «Vinculados a los mismos textos» con un enlace al texto. Las imágenes y los títulos de los objetos relacionados abren sus fichas.
+
+## Catálogo impreso
+
+En Colecciones, «Catálogo impreso» abre una presentación alternativa con tapa, índice por clase de objeto, páginas numeradas y cuatro piezas por página. En escritorio se muestran pliegos de dos páginas; hasta 760 px, una página. El índice y la numeración se calculan sobre todos los resultados filtrados, sin limitarse a las primeras miniaturas de la grilla. La selección de filtros y el orden por fecha se conservan.
+
+La dirección `#colecciones?vista=impreso&pagina=0&tinta=trama` permite entrar directamente. `tinta=gris` selecciona blanco y negro. Ambos efectos se aplican en el navegador; las imágenes originales se conservan. Los enlaces de piezas abren las fichas en otra pestaña y guardan la página de regreso. Se puede navegar por índice, botones, número de página y flechas del teclado cuando el catálogo tiene el foco.
+
+`js/catalog-print.js` compone el libro desde los mismos resultados que la grilla. No realiza consultas ni escrituras adicionales y retira el libro interno al cerrar sesión. Las pruebas verifican paginación completa, folios del índice, navegación y cierre de sesión.

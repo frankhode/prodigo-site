@@ -1,3 +1,4 @@
+import {createPrintedCatalog} from './catalog-print.js';
 import {memberClient} from './catalog-data.js?v=2';
 import {fieldValue,fieldLabel,isPrivateField,matchesSelection,parseSelection,selectionHash} from './catalog-search.js';
 const endpoint = 'https://wgtircsltokentekqgdq.supabase.co/functions/v1/museum-catalog';
@@ -26,6 +27,17 @@ const session = globalThis.ProdigoSession;
 const api = memberClient(session);
 let visible = 24;
 let loading = false;
+let printView = false;
+let printPage = 0;
+let printInk = 'trama';
+function routeHash(nextSelection=selection, page=0, view=printView, ink=printInk) {
+  const hash = selectionHash(nextSelection);
+  if (!view) return hash;
+  return hash + (hash.includes('?') ? '&' : '?') + new URLSearchParams({vista:'impreso',pagina:String(page),tinta:ink});
+}
+const printed = createPrintedCatalog({host:byId('catalog-print'),showPhoto,pageHref:(page,ink)=>routeHash(selection,page,true,ink),navigate:(page,ink) => {location.hash=routeHash(selection,page,true,ink);}});
+byId('catalog-grid-view').addEventListener('click',()=>{location.hash=routeHash(selection,0,false);});
+byId('catalog-print-view').addEventListener('click',()=>{location.hash=routeHash(selection,0,true);});
 
 function matches(item, except) { return matchesSelection(item,selection,except); }
 
@@ -161,17 +173,31 @@ function render() {
   byId('catalog-access').hidden = !needsMember || internal || internalState !== 'guest';
   byId('catalog-scope').textContent = internal ? 'Consulta interna' : '';
   const chips = byId('catalog-active-filters'); chips.replaceChildren();
-  for (const [key,value] of Object.entries(selection)) { const chip = document.createElement('button'); chip.type = 'button'; chip.textContent = fieldLabel(key)+': '+value+' ×'; chip.setAttribute('aria-label','Quitar filtro '+fieldLabel(key)); chip.onclick = () => { const next = {...selection}; delete next[key]; location.hash = selectionHash(next); }; chips.append(chip); }
+  for (const [key,value] of Object.entries(selection)) { const chip = document.createElement('button'); chip.type = 'button'; chip.textContent = fieldLabel(key)+': '+value+' ×'; chip.setAttribute('aria-label','Quitar filtro '+fieldLabel(key)); chip.onclick = () => { const next = {...selection}; delete next[key]; location.hash = routeHash(next); }; chips.append(chip); }
   const activeFilters = Object.keys(selection).length;
   filterToggle.firstChild.textContent = activeFilters ? `Filtros (${activeFilters}) ` : 'Filtros ';
   byId('catalog-clear').hidden = !activeFilters;
-  byId('catalog-more').hidden = visible >= results.length;
+  byId('catalog-more').hidden = printView || visible >= results.length;
+  byId('catalog-grid-view').setAttribute('aria-pressed',String(!printView));
+  byId('catalog-print-view').setAttribute('aria-pressed',String(printView));
+  byId('catalog-grid-controls').classList.toggle('hidden',printView);
+  listing.classList.toggle('hidden',printView);
+  byId('catalog-print').hidden = !printView;
+  if (printView) printed.update(results,{page:printPage,ink:printInk}); else printed.clear();
   byId('catalog-retry').hidden = internalState !== 'error' || !needsMember;
-  byId('listing').replaceChildren(...results.slice(0, visible).map(photoCard));
+  byId('listing').replaceChildren(...(printView ? [] : results.slice(0, visible).map(photoCard)));
 }
 
-function applyRoute() { selection = parseSelection(location.hash); visible = 24; render(); }
+function applyRoute() {
+  selection = parseSelection(location.hash);
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  printView = params.get('vista') === 'impreso';
+  printPage = Number(params.get('pagina')) || 0;
+  printInk = params.get('tinta') === 'gris' ? 'gris' : 'trama';
+  visible = 24; render();
+}
 function clearInternal() {
+  printed.clear();
   generation++; internal = false; internalState = 'guest'; memberLoading = false;
   for (const url of photoURLs) URL.revokeObjectURL(url); photoURLs.clear(); photoCache.clear();
   if (publicItems) { items = publicItems; render(); }
@@ -226,13 +252,13 @@ for (const [key, name] of filterFields) {
   input.addEventListener('change', () => {
     if (input.value) selection[key] = input.value;
     else delete selection[key];
-    location.hash = selectionHash(selection);
+    location.hash = routeHash(selection);
   });
   filters.set(key, { label, input });
   byId('catalog-filters').append(label);
 }
 
-byId('catalog-clear').addEventListener('click', () => { location.hash = 'colecciones'; });
+byId('catalog-clear').addEventListener('click', () => { location.hash = routeHash({}); });
 byId('catalog-more').addEventListener('click', () => {
   const previous = visible;
   visible += 24;
@@ -244,7 +270,7 @@ byId('catalog-retry').addEventListener('click', () => publicItems ? loadInternal
 function onRoute() {
   const [route, query] = location.hash.slice(1).split('?');
   if (route !== 'colecciones') return;
-  if (items) { applyRoute(); loadInternal(); }
+  if (items) { const reading = printView; applyRoute(); if (reading && printView) byId('catalog-print').scrollIntoView({block:'start',behavior:'instant'}); loadInternal(); }
   else load();
 }
 window.addEventListener('hashchange', onRoute);

@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
 import * as search from '../js/catalog-search.js';
 import * as data from '../js/catalog-data.js';
+import {createPrintedCatalog,buildBook,spreadFor} from '../js/catalog-print.js';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const root=new URL('../',import.meta.url);
 const publicRows=[{code:'P000014',category:'Máquina de escribir',brand:'Underwood',model:'5',manufacture_date:'1916'},{code:'P000015',category:'Máquina de escribir',brand:'Olivetti',model:'Lettera',manufacture_date:'1960'}];
@@ -14,12 +15,13 @@ function windowFor(html,url) {
  for(const d of w.document.querySelectorAll('dialog')) {d.showModal=()=>d.setAttribute('open','');d.close=()=>{d.removeAttribute('open');d.dispatchEvent(new w.Event('close'));};}
  return dom;
 }
-async function grid(hash,authorized=false) {
+async function grid(hash,authorized=false,single=true) {
  const dom=windowFor(await readFile(new URL('index.html',root),'utf8'),'https://frankhode.github.io/prodigo-site/'+hash);const w=dom.window;const calls=[];
+ w.matchMedia=()=>({matches:single,addEventListener(){}});
  const session={storageKey:'auth',resume:async()=>authorized?{user_id:'one'}:null,get:()=>authorized?{user:{id:'one'}}:null};w.ProdigoSession=session;
  const api={authorize:async()=>session.resume(),searchIndex:async()=>{calls.push('internal');return internalRows;},inventoryPhoto:async()=>{throw Error('No photo');}};
  const source=(await readFile(new URL('js/museum-catalog.js',root),'utf8')).replace(/^import .*;\n/gm,'');
- const deps={...search,memberClient:()=>api};
+ const deps={...search,createPrintedCatalog,memberClient:()=>api};
  new Function(...Object.keys(deps),'document','window','globalThis','location','Option','fetch',source)(...Object.values(deps),w.document,w,w,w.location,w.Option,async()=>Response.json({items:publicRows,next:null}));
  for(let i=0;i<10;i++)await tick();return {dom,w,doc:w.document,calls};
 }
@@ -79,4 +81,34 @@ test('dossier requests only text titles; the full body is fetched from its readi
  for(const {url}of calls.filter(c=>c.url.pathname.endsWith('research_texts')))assert.equal(url.searchParams.get('select'),'id,code,title');
  calls.length=0;await api.text('TX000014');assert.ok(calls.some(c=>c.url.pathname.endsWith('research_texts')&&c.url.searchParams.get('select').includes('body')));
  calls.length=0;await api.searchIndex();assert.ok(calls.some(c=>c.url.pathname.endsWith('machine_catalog_records')&&c.url.searchParams.get('select').includes('manufacturer:payload->>manufacturer')));assert.ok(!calls.some(c=>c.url.pathname.endsWith('research_texts')));
+});
+
+test('printed chapters paginate every object exactly once and index the correct folios',()=>{
+ const rows=Array.from({length:137},(_,i)=>({code:'P'+String(i+1).padStart(6,'0'),category:'Clase '+(i%19)}));
+ const book=buildBook(rows);assert.equal(book.pages.filter(p=>p.kind==='index').length,2);
+ assert.deepEqual(book.pages.filter(p=>p.kind==='pieces').flatMap(p=>p.items).map(i=>i.code).sort(),rows.map(i=>i.code).sort());
+ for(const chapter of book.chapters)assert.equal(book.pages[chapter.page].title,chapter.title);
+ for(const single of [true,false])for(let page=0;page<book.pages.length;page++)assert.ok(spreadFor(page,book.pages.length,single).includes(page));
+ assert.deepEqual(spreadFor(-7,10,false),[0]);assert.deepEqual(spreadFor(1000,10,false),[9]);
+});
+test('printed catalogue opens from its URL, navigates through its index, preserves filters and opens a separate dossier',async()=>{
+ const {dom,w,doc}=await grid('#colecciones?vista=impreso');
+ assert.equal(doc.getElementById('catalog-print').hidden,false);assert.ok(doc.querySelector('.print-cover'));assert.equal(doc.querySelectorAll('#listing a').length,0);
+ async function click(node){const changed=new Promise(resolve=>w.addEventListener('hashchange',resolve,{once:true}));node.click();await changed;await tick();await tick();}
+ await click(doc.querySelector('.print-cover button'));assert.ok(doc.querySelector('.print-index-link'));
+ await click(doc.querySelector('.print-index-link'));const link=doc.querySelector('.print-piece-link');assert.equal(link.target,'_blank');assert.equal(link.rel,'noopener');assert.match(link.href,/codigo=P000015/);
+ const filter=doc.querySelector('#catalog-filters select');filter.value='Máquina de escribir';const changed=new Promise(resolve=>w.addEventListener('hashchange',resolve,{once:true}));filter.dispatchEvent(new w.Event('change'));await changed;await tick();
+ assert.match(w.location.hash,/vista=impreso/);assert.match(w.location.hash,/pagina=0/);assert.ok(doc.querySelector('.print-cover'));
+ await click(doc.getElementById('catalog-grid-view'));assert.equal(doc.getElementById('catalog-print').hidden,true);assert.equal(doc.querySelectorAll('#listing a').length,2);dom.window.close();
+});
+test('printed internal results are removed when the member signs out',async()=>{
+ const {dom,w,doc}=await grid('#colecciones?color=Negro&vista=impreso&pagina=2',true);
+ assert.ok(doc.querySelector('.print-piece-link'));w.dispatchEvent(new w.StorageEvent('storage',{key:'auth',newValue:null}));
+ assert.equal(doc.querySelector('.print-piece-link'),null);assert.equal(doc.querySelector('.print-cover-photo'),null);assert.match(doc.getElementById('catalog-status').textContent,/Ingresá/);dom.window.close();
+});
+
+test('desktop printed spreads show two pages and index links encode their destination',async()=>{
+ const {dom,doc}=await grid('#colecciones?vista=impreso&pagina=2',false,false);
+ assert.equal(doc.querySelectorAll('.print-leaf').length,2);assert.ok(doc.querySelector('.print-index-link').href.includes('pagina=2'));
+ assert.equal(doc.querySelector('.print-page-count').textContent,'1–2 / 2');dom.window.close();
 });
