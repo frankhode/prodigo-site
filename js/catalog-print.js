@@ -3,30 +3,86 @@ import {itemTitle} from './catalog-data.js?v=2';
 const collator = new Intl.Collator('es', {numeric:true, sensitivity:'base'});
 export const piecesPerPage = 4;
 const indexRows = 10;
-export function buildBook(items) {
-  const groups = new Map();
-  for (const item of items) {
-    const name = String(item.category || 'Otros objetos').trim() || 'Otros objetos';
-    if (!groups.has(name)) groups.set(name, []);
-    groups.get(name).push(item);
-  }
-  const chapters = [...groups].sort(([a],[b]) => collator.compare(a,b)).map(([title,rows]) => ({title,rows}));
-  const indexPages = Math.max(1, Math.ceil(chapters.length / indexRows));
-  const pages = [{kind:'cover'}, ...Array.from({length:indexPages},()=>({kind:'index',entries:[]}))];
-  for (const chapter of chapters) {
-    chapter.page = pages.length;
-    for (let offset=0; offset<chapter.rows.length; offset+=piecesPerPage) {
-      pages.push({kind:'pieces', title:chapter.title, continued:offset>0, items:chapter.rows.slice(offset,offset+piecesPerPage)});
-    }
-  }
-  const entriesPerPage=Math.ceil(chapters.length/indexPages);
-  for (let i=0; i<indexPages; i++) pages[i+1].entries = chapters.slice(i*entriesPerPage,(i+1)*entriesPerPage);
-  return {pages,chapters,total:items.length};
+const normalize = value => String(value || '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').replace(/\s+/g,' ');
+const materialNames = {
+  'maquina de escribir':['maquinas','Máquinas de escribir'], 'maquinas de escribir':['maquinas','Máquinas de escribir'],
+  'calculadora':['calculadoras','Calculadoras'], 'calculadora o sumadora':['calculadoras','Calculadoras'],
+  'fotografia':['fotografias','Fotografías'], 'fotografias':['fotografias','Fotografías'],
+  'libro':['libros','Libros'], 'mimeografo':['mimeografos','Mimeógrafos'],
+  'objeto de contextualizacion historica':['contexto','Objetos de contextualización histórica'],
+  'objetos de oficina y afines':['oficina','Objetos de oficina y afines'],
+  'otro material de fotografia o arte':['otros','Otros materiales de fotografía o arte'],
+  'postal':['postales','Postales'], 'publicidad':['publicidades','Publicidades'],
+  'revista o publicacion periodica':['publicaciones','Revistas y publicaciones periódicas']
+};
+export function dateGroup(value) {
+  const text=String(value || '').trim();
+  if(!text)return 'Sin fecha registrada';
+  const circa=text.match(/^(?:c(?:a)?\.?|circa)\s*(\d{4})$/i);
+  if(circa)return 'ca. '+circa[1];
+  if(/^\d{4}-\d{2}-\d{2}$/.test(text))return text.slice(0,4);
+  const calendar=text.match(/^\d{1,2}[/.\-]\d{1,2}[/.\-](\d{4})$/);
+  if(calendar)return calendar[1];
+  return text;
 }
-export function spreadFor(page, total, single) {
+function groupRows(rows, read, missing) {
+  const groups=new Map();
+  for(const row of rows){const label=String(read(row)||'').trim()||missing;const key=normalize(label);
+    if(!groups.has(key))groups.set(key,{key,title:label,rows:[]});groups.get(key).rows.push(row);
+  }
+  return [...groups.values()].sort((a,b)=>collator.compare(a.title,b.title));
+}
+export function buildBook(items, requested={}) {
+  const materials=new Map();
+  for(const item of items){const category=String(item.category||'Otros materiales').trim();
+    const [key,title]=materialNames[normalize(category)] || [normalize(category),category];
+    if(!materials.has(key))materials.set(key,{key,title,rows:[]});materials.get(key).rows.push(item);
+  }
+  const chapters=[...materials.values()].sort((a,b)=>collator.compare(a.title,b.title));
+  const machines=materials.get('maquinas')?.rows || [];
+  const path={},trail=[{title:'Índice general',path:{},page:1}];
+  let title='Índice general',subtitle='Tipos de material',rows=machines,entries;
+  function choose(field,groups){const chosen=groups.find(g=>g.key===requested[field]);
+    if(!chosen)return null;path[field]=chosen.key;rows=chosen.rows;return chosen;
+  }
+  if(requested.material==='maquinas' && machines.length){
+    path.material='maquinas';title='Máquinas de escribir';subtitle='Índice de marcas';
+    trail.push({title:'Máquinas de escribir',path:{...path},page:0});
+    const brands=groupRows(rows,item=>item.brand,'Sin marca registrada');
+    const brand=choose('brand',brands);
+    if(!brand)entries=brands.map(group=>({...group,path:{...path,brand:group.key},page:0}));
+    else {
+      title=brand.title;subtitle='Índice de modelos';trail.push({title:brand.title,path:{...path},page:0});
+      const models=groupRows(rows,item=>item.model,'Sin modelo registrado');
+      const model=choose('model',models);
+      if(!model)entries=models.map(group=>({...group,path:{...path,model:group.key},page:0}));
+      else {
+        title=brand.title+' · '+model.title;subtitle='Índice de años';trail.push({title:model.title,path:{...path},page:0});
+        const years=groupRows(rows,item=>dateGroup(item.manufacture_date),'Sin fecha registrada').sort((a,b)=>{
+          const first=value=>Number(value.match(/\b\d{4}\b/)?.[0])||Infinity;
+          return first(a.title)-first(b.title)||collator.compare(a.title,b.title);
+        });
+        const year=choose('year',years);
+        if(!year)entries=years.map(group=>({...group,path:{...path,year:group.key},page:0}));
+        else {subtitle=year.title;trail.push({title:year.title,path:{...path},page:0});}
+      }
+    }
+  } else entries=chapters.map(group=>({...group,path:group.key==='maquinas'?{material:'maquinas'}:null,page:0,disabled:group.key!=='maquinas'}));
+  const root=!path.material;
+  const pages=root?[{kind:'cover'}]:[];
+  if(entries){
+    const count=Math.max(1,Math.ceil(entries.length/indexRows));const size=Math.ceil(entries.length/count);
+    for(let i=0;i<count;i++)pages.push({kind:'index',title,subtitle,entries:entries.slice(i*size,(i+1)*size),part:i+1,parts:count});
+  } else {
+    const sorted=[...rows].sort((a,b)=>collator.compare(a.code,b.code));
+    for(let offset=0;offset<sorted.length;offset+=piecesPerPage)pages.push({kind:'pieces',title,subtitle,items:sorted.slice(offset,offset+piecesPerPage)});
+  }
+  return {pages,chapters,total:items.length,path,trail,root,pieceTotal:rows.length};
+}
+export function spreadFor(page, total, single, cover=true) {
   const safe = Math.max(0, Math.min(total-1, Math.trunc(Number(page)) || 0));
-  const first = single || safe===0 ? safe : safe%2===0 ? safe-1 : safe;
-  return first===0 || single || first+1>=total ? [first] : [first,first+1];
+  const first = single || cover&&safe===0 ? safe : cover ? (safe%2===0 ? safe-1 : safe) : safe-safe%2;
+  return cover&&first===0 || single || first+1>=total ? [first] : [first,first+1];
 }
 export function swipeIntent(dx, dy, width, milliseconds) {
   const distance = Math.abs(dx);
@@ -47,13 +103,13 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     const node=document.createElement(tag); if(className) node.className=className;
     if(text!==undefined) node.textContent=text; return node;
   };
-  let book=buildBook([]), page=0, ink='trama', stamp='', active=false;
+  let book=buildBook([]), page=0, ink='color', stamp='', active=false;
   const view = document.defaultView;
   const media = view.matchMedia?.('(max-width: 760px)');
   const reducedMotion = view.matchMedia?.('(prefers-reduced-motion: reduce)');
   let gesture = null, turn = null, turnTimer = null, suppressClickUntil = 0;
   const single = () => media?.matches ?? true;
-  const shownPages = () => spreadFor(page,book.pages.length,single());
+  const shownPages = () => spreadFor(page,book.pages.length,single(),book.root);
   const destination = direction => {
     const shown = shownPages();
     const number = direction > 0 ? shown.at(-1)+1 : shown[0]-1;
@@ -61,15 +117,16 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   };
   const controls = element('div','print-controls'); controls.setAttribute('aria-label','Controles del catálogo impreso');
   const button = (text, action) => { const b=element('button','',text); b.type='button'; b.onclick=action; return b; };
-  const cover=button('Tapa',()=>go(0)); const index=button('Índice',()=>go(1));
+  const cover=button('Tapa',()=>go(0,{})); const index=button('Índice general',()=>go(1,{}));
+  const up=button('Volver',()=>{const parent=book.trail.at(-2)||book.trail[0];go(parent.page,parent.path);});up.className='print-up';
   const inkLabel=element('label','print-ink','Fotografías'); const inkSelect=element('select');
-  for (const [value,label] of [['trama','Trama de imprenta'],['gris','Blanco y negro']]) { const option=element('option','',label); option.value=value; inkSelect.append(option); }
-  inkLabel.append(inkSelect); inkSelect.onchange=()=>navigate(page,inkSelect.value);
-  controls.append(cover,index,inkLabel);
+  for (const [value,label] of [['color','Color original'],['gris','Blanco y negro']]) { const option=element('option','',label); option.value=value; inkSelect.append(option); }
+  inkLabel.append(inkSelect); inkSelect.onchange=()=>navigate(page,inkSelect.value,book.path);
+  controls.append(cover,index,up,inkLabel);
   const stage=element('div','print-stage'); stage.tabIndex=0; stage.setAttribute('aria-label','Catálogo. Deslizá el dedo o usá las flechas para pasar de página.'); const spread=element('div','print-spread'); stage.append(spread);
   const pager=element('nav','print-pager'); pager.setAttribute('aria-label','Páginas del catálogo');
   const previous=button('Anterior',()=>step(-1));
-  const pageLabel=element('label','print-page-input','Página'); const input=element('input'); input.type='number'; input.min='0'; input.step='1'; input.setAttribute('aria-label','Ir a la página (0: tapa)'); pageLabel.append(input);
+  const pageLabel=element('label','print-page-input','Página'); const input=element('input'); input.type='number'; input.min='0'; input.step='1'; input.setAttribute('aria-label','Ir a la página'); pageLabel.append(input);
   const status=element('span','print-page-count'); status.setAttribute('role','status');
   const next=button('Siguiente',()=>step(1));
   for(const [control,symbol,label] of [[previous,'‹','Anterior'],[next,'›','Siguiente']]){
@@ -77,13 +134,13 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     const sign=element('span','print-nav-symbol',symbol);sign.setAttribute('aria-hidden','true');
     control.replaceChildren(sign,element('span','print-nav-label',label));
   }
-  input.onchange=()=>{const value=Number(input.value);if(input.value!==''&&Number.isSafeInteger(value)&&value>=0&&value<book.pages.length)go(value);else input.value=String(page);};
+  input.onchange=()=>{const value=Number(input.value)-(book.root?0:1);if(input.value!==''&&Number.isSafeInteger(value)&&value>=0&&value<book.pages.length)go(value);else input.value=String(page+(book.root?0:1));};
   stage.addEventListener('keydown',event=>{if(event.target!==stage)return;if(event.key==='ArrowRight'&&!next.disabled){event.preventDefault();next.click();}if(event.key==='ArrowLeft'&&!previous.disabled){event.preventDefault();previous.click();}});
-  const alwaysIndex=button('Índice general',()=>go(1)); alwaysIndex.className='print-index-home';
+  const alwaysIndex=button('Índice general',()=>go(1,{})); alwaysIndex.className='print-index-home';
   pager.append(previous,alwaysIndex,pageLabel,status,next); host.replaceChildren(controls,stage,pager);
-  function go(number) {
+  function go(number,path=book.path) {
     cancelTurn();
-    navigate(Math.max(0,Math.min(book.pages.length-1,number)),ink);
+    navigate(Math.max(0,number),ink,path);
   }
   function step(direction) {
     const target=destination(direction);
@@ -105,7 +162,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     const current=shownPages();
     const rect=spread.getBoundingClientRect();
     const under=element('div','print-spread print-turn-underlay');
-    const nextPages=spreadFor(target,book.pages.length,single());
+    const nextPages=spreadFor(target,book.pages.length,single(),book.root);
     under.classList.toggle('is-single',nextPages.length===1);
     under.append(...nextPages.map(leaf));
     under.setAttribute('aria-hidden','true'); under.inert=true;
@@ -142,7 +199,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     // Force the initial drag position to be painted before settling the sheet.
     void turn.sheet.offsetWidth;
     turn.sheet.style.transform=`rotateY(${commit?-turn.direction*180:0}deg)`;
-    turnTimer=view.setTimeout(()=>{cancelTurn();if(commit)navigate(target,ink);},duration);
+    turnTimer=view.setTimeout(()=>{cancelTurn();if(commit)navigate(target,ink,book.path);},duration);
   }
   stage.addEventListener('dragstart',event=>event.preventDefault());
   stage.addEventListener('pointerdown',event=>{
@@ -182,36 +239,39 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   stage.addEventListener('click',event=>{if(Date.now()<suppressClickUntil){event.preventDefault();event.stopImmediatePropagation();}},true);
   function leaf(number) {
     const model=book.pages[number]; const article=element('section','print-leaf'+(model.kind==='cover'?' print-cover':''));
-    article.setAttribute('aria-label',number===0?'Tapa del catálogo':`Página ${number}: ${model.title||'Índice general'}`);
-    if(number===0) {
+    article.setAttribute('aria-label',model.kind==='cover'?'Tapa del catálogo':`Página ${number+(book.root?0:1)}: ${model.title||'Índice general'}`);
+    if(model.kind==='cover') {
       const border=element('div','print-cover-border');
       border.append(element('p','print-kicker','Museo & colección'),element('p','print-brand','pródigo'),element('h2','print-cover-title','Catálogo general'));
-      const machines=book.chapters.find(c=>/máquina/i.test(c.title))?.rows || [];
+      const machines=book.chapters.find(c=>c.key==='maquinas')?.rows || [];
       const hero=machines.find(i=>/underwood/i.test(i.brand||'') && /^(5|model 5|nº 5)$/i.test(i.model||'') && i.photo_count!==0) || machines.find(i=>i.photo_count!==0) || book.chapters.flatMap(c=>c.rows).find(i=>i.photo_count!==0);
       if(hero) {const image=element('div','print-photo print-cover-photo');showPhoto(image,hero);border.append(image);}
-      border.append(element('p','print-cover-topics',book.chapters.map(c=>c.title).slice(0,5).join(' · ')),element('p','print-edition',`${book.total} ${book.total===1?'pieza':'piezas'} · ${book.chapters.length} ${book.chapters.length===1?'sección':'secciones'}`),button('Abrir catálogo',()=>go(1)));
+      border.append(element('p','print-cover-topics',book.chapters.map(c=>c.title).slice(0,5).join(' · ')),element('p','print-edition',`${book.total} ${book.total===1?'pieza':'piezas'} · ${book.chapters.length} ${book.chapters.length===1?'sección':'secciones'}`),button('Abrir catálogo',()=>go(1,{})));
       article.append(border);return article;
     }
     const header=element('header','print-running-head');header.append(element('span','','Pródigo'),element('span','','Catálogo general'));article.append(header);
     if(model.kind==='index') {
-      article.append(element('h2','print-section-title','Índice general'));
+      article.append(element('p','print-index-eyebrow',model.subtitle),element('h2','print-section-title',model.title));
+      if(model.parts>1)article.append(element('p','print-index-part',`${model.part} / ${model.parts}`));
       const list=element('ol','print-index');
       for(const entry of model.entries) {
-        const row=element('li');const link=element('a','print-index-link');link.href=pageHref ? pageHref(entry.page,ink) : returnHash();link.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();go(entry.page);};
+        const row=element('li');const link=element(entry.disabled?'div':'a','print-index-link');
+        if(entry.disabled){link.classList.add('is-pending');link.setAttribute('aria-disabled','true');}
+        else {link.href=pageHref ? pageHref(entry.page,ink,entry.path) : returnHash();link.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();go(entry.page,entry.path);};}
         const title=element('span','print-index-title',entry.title);title.append(element('small','',`${entry.rows.length} ${entry.rows.length===1?'pieza':'piezas'}`));
-        const leader=element('span','print-index-leader');leader.setAttribute('aria-hidden','true');link.append(title,leader,element('span','print-index-number',String(entry.page)));row.append(link);list.append(row);
+        const leader=element('span','print-index-leader');leader.setAttribute('aria-hidden','true');link.append(title,leader,element('span','print-index-number',entry.disabled?'En preparación':'Ver'));row.append(link);list.append(row);
       }
       if(!model.entries.length) article.append(element('p','print-empty','No hay piezas para esta selección.'));
       article.append(list);
     } else {
-      const heading=element('h2','print-section-title',model.title);if(model.continued) heading.append(element('small','','Continuación'));article.append(heading);
-      const grid=element('div','print-pieces'); grid.dataset.count=String(model.items.length);
+      article.append(element('p','print-index-eyebrow',model.subtitle),element('h2','print-section-title',model.title));
+      const grid=element('div','print-pieces print-machine-grid'); grid.dataset.count=String(model.items.length);
       for(const item of model.items) {
         const card=element('article','print-piece');const link=element('a','print-piece-link');
         link.href='colecciones/objeto.html?codigo='+encodeURIComponent(item.code)+'&volver='+encodeURIComponent(returnHash());link.target='_blank';link.rel='noopener';
         link.setAttribute('aria-label',`${itemTitle(item)} · ${item.code}. Abrir ficha en otra pestaña`);
         const caption=printCaption(item);
-        const photo=element('div','print-photo');showPhoto(photo,item,true);
+        const photo=element('div','print-photo');showPhoto(photo,item,false);
         const copy=element('div','print-piece-copy');
         copy.append(element('h3','print-piece-title',caption.heading));
         if(caption.details.length) copy.append(element('p','print-piece-detail',caption.details.join(' · ')));
@@ -222,20 +282,20 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
       }
       article.append(grid);
     }
-    const foot=element('footer','print-folio');const contents=element('a','','Índice general');contents.href=pageHref?pageHref(1,ink):returnHash();contents.onclick=event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();go(1);};foot.append(contents,element('span','',String(number)));article.append(foot);return article;
+    const foot=element('footer','print-folio');const contents=element('a','','Índice general');contents.href=pageHref?pageHref(1,ink,{}):returnHash();contents.onclick=event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();go(1,{});};foot.append(contents,element('span','',String(number+(book.root?0:1))));article.append(foot);return article;
   }
   function draw() {
     cancelTurn();
     const shown=shownPages();
-    host.dataset.ink=ink;spread.classList.toggle('is-cover',shown[0]===0);spread.classList.toggle('is-single',shown.length===1);
-    spread.replaceChildren(...shown.map(leaf));input.value=String(page);input.max=String(book.pages.length-1);
-    status.textContent=shown[0]===0?`Tapa · ${book.pages.length-1} páginas`:`${shown.join('–')} / ${book.pages.length-1}`;
-    previous.disabled=shown[0]===0;next.disabled=shown.at(-1)===book.pages.length-1;cover.disabled=shown[0]===0;index.disabled=shown.includes(1);inkSelect.value=ink;
+    host.dataset.ink=ink;spread.classList.toggle('is-cover',book.root&&shown[0]===0);spread.classList.toggle('is-single',shown.length===1);
+    spread.replaceChildren(...shown.map(leaf));input.value=String(page+(book.root?0:1));input.min=book.root?'0':'1';input.max=String(book.pages.length-(book.root?1:0));
+    status.textContent=book.root&&shown[0]===0?'Tapa':`${shown.map(number=>number+(book.root?0:1)).join('–')} / ${book.pages.length-(book.root?1:0)}`;
+    previous.disabled=shown[0]===0;next.disabled=shown.at(-1)===book.pages.length-1;cover.disabled=book.root&&shown[0]===0;index.disabled=book.root&&shown.includes(1);up.hidden=book.root;up.textContent=book.path.year?'Volver a años':book.path.model?'Volver a modelos':book.path.brand?'Volver a marcas':'Volver al índice';inkSelect.value=ink;
   }
   media?.addEventListener('change',()=>{if(active)draw();});
   return {
-    update(items,options) {active=true;const nextStamp=JSON.stringify(items);page=options.page;ink=options.ink==='gris'?'gris':'trama';
-      if(stamp!==nextStamp){stamp=nextStamp;book=buildBook(items);}page=Math.max(0,Math.min(book.pages.length-1,Math.trunc(Number(page))||0));draw();},
+    update(items,options) {active=true;const nextStamp=JSON.stringify([items,options.path||{}]);page=options.page;ink=options.ink==='gris'?'gris':'color';
+      if(stamp!==nextStamp){stamp=nextStamp;book=buildBook(items,options.path);}page=Math.max(0,Math.min(book.pages.length-1,Math.trunc(Number(page))||0));draw();},
     clear(){cancelTurn();active=false;stamp='';book=buildBook([]);spread.replaceChildren();},
   };
 }

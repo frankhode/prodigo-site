@@ -1,4 +1,4 @@
-import {createPrintedCatalog} from './catalog-print.js?v=3';
+import {canPreviewCatalog,loadPrintedCatalog} from './catalog-preview.js';
 import {memberClient} from './catalog-data.js?v=2';
 import {fieldValue,fieldLabel,isPrivateField,matchesSelection,parseSelection,selectionHash} from './catalog-search.js';
 const endpoint = 'https://wgtircsltokentekqgdq.supabase.co/functions/v1/museum-catalog';
@@ -29,15 +29,34 @@ let visible = 24;
 let loading = false;
 let printView = false;
 let printPage = 0;
-let printInk = 'trama';
-function routeHash(nextSelection=selection, page=0, view=printView, ink=printInk) {
+let printInk = 'color';
+let printPath = {};
+let printRequested = false;
+let previewAllowed = false;
+let verifiedMemberId = null;
+let printed = null;
+let printModuleLoading = false;
+function routeHash(nextSelection=selection, page=0, view=printView, ink=printInk, path=printPath) {
   const hash = selectionHash(nextSelection);
   if (!view) return hash;
-  return hash + (hash.includes('?') ? '&' : '?') + new URLSearchParams({vista:'impreso',pagina:String(page),tinta:ink});
+  return hash + (hash.includes('?') ? '&' : '?') + new URLSearchParams({vista:'impreso',pagina:String(page),tinta:ink,
+    ...(path.material?{material:path.material}:{}),...(path.brand?{marca:path.brand}:{}),...(path.model?{modelo:path.model}:{}),...(path.year?{anio:path.year}:{})});
 }
-const printed = createPrintedCatalog({host:byId('catalog-print'),showPhoto,pageHref:(page,ink)=>routeHash(selection,page,true,ink),navigate:(page,ink) => {location.hash=routeHash(selection,page,true,ink);}});
+async function ensurePrinted() {
+  if (printed || printModuleLoading || !previewAllowed) return;
+  printModuleLoading=true; const g=generation;
+  try {
+    const {createPrintedCatalog}=await loadPrintedCatalog();
+    if(g!==generation || !previewAllowed)return;
+    printed=createPrintedCatalog({host:byId('catalog-print'),showPhoto,
+      pageHref:(page,ink,path)=>routeHash(selection,page,true,ink,path),
+      navigate:(page,ink,path)=>{location.hash=routeHash(selection,page,true,ink,path);}});
+    render();
+  } catch { if(g===generation){previewAllowed=false;render();} }
+  finally {if(g===generation)printModuleLoading=false;}
+}
 byId('catalog-grid-view').addEventListener('click',()=>{location.hash=routeHash(selection,0,false);});
-byId('catalog-print-view').addEventListener('click',()=>{location.hash=routeHash(selection,0,true);});
+byId('catalog-print-view').addEventListener('click',()=>{if(previewAllowed)location.hash=routeHash(selection,0,true,'color',{});});
 
 function matches(item, except) { return matchesSelection(item,selection,except); }
 
@@ -148,6 +167,9 @@ order.addEventListener('click', () => {
   render();
 });
 function render() {
+  printView=printRequested && previewAllowed && !!printed;
+  byId('catalog-view-toggle').hidden=!previewAllowed;
+  byId('collectionArea').classList.toggle('catalog-reading',printView);
   const needsMember = Object.keys(selection).some(isPrivateField);
   const results = needsMember && !internal ? [] : items.filter(item => matches(item)).sort(sortByDate);
   for (const [key, { label, input }] of filters) {
@@ -183,7 +205,7 @@ function render() {
   byId('catalog-grid-controls').classList.toggle('hidden',printView);
   listing.classList.toggle('hidden',printView);
   byId('catalog-print').hidden = !printView;
-  if (printView) printed.update(results,{page:printPage,ink:printInk}); else printed.clear();
+  if (printView) printed.update(items,{page:printPage,ink:printInk,path:printPath}); else printed?.clear();
   byId('catalog-retry').hidden = internalState !== 'error' || !needsMember;
   byId('listing').replaceChildren(...(printView ? [] : results.slice(0, visible).map(photoCard)));
 }
@@ -191,13 +213,15 @@ function render() {
 function applyRoute() {
   selection = parseSelection(location.hash);
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
-  printView = params.get('vista') === 'impreso';
+  printRequested = params.get('vista') === 'impreso';
   printPage = Number(params.get('pagina')) || 0;
-  printInk = params.get('tinta') === 'gris' ? 'gris' : 'trama';
+  printInk = params.get('tinta') === 'gris' ? 'gris' : 'color';
+  printPath = {material:params.get('material')||'',brand:params.get('marca')||'',model:params.get('modelo')||'',year:params.get('anio')||''};
   visible = 24; render();
 }
 function clearInternal() {
-  printed.clear();
+  printed?.clear();
+  previewAllowed=false;verifiedMemberId=null;printModuleLoading=false;
   generation++; internal = false; internalState = 'guest'; memberLoading = false;
   for (const url of photoURLs) URL.revokeObjectURL(url); photoURLs.clear(); photoCache.clear();
   if (publicItems) { items = publicItems; render(); }
@@ -207,7 +231,9 @@ async function loadInternal() {
   memberLoading = true; const g = generation;
   try {
     const member = await api.authorize(); if (g !== generation) return;
-    if (!member) { internalState = 'guest'; return; }
+    if (!member) { internalState = 'guest';previewAllowed=false;verifiedMemberId=null; return; }
+    verifiedMemberId=member.user_id;previewAllowed=canPreviewCatalog(member);
+    if(previewAllowed)ensurePrinted();
     internalState = 'loading'; render();
     const rows = await api.searchIndex(); if (g !== generation) return;
     items = rows; internal = true; internalState = 'ready'; render();
@@ -275,5 +301,5 @@ function onRoute() {
 }
 window.addEventListener('hashchange', onRoute);
 window.addEventListener('storage',event => { if (session && (event.key === session.storageKey || event.key === null)) { clearInternal(); if (event.newValue) loadInternal(); } });
-document.addEventListener('visibilitychange',() => { if (document.visibilityState !== 'visible' || !session) return; if (!session.get()) clearInternal(); else if (!internal) loadInternal(); });
+document.addEventListener('visibilitychange',() => { if (document.visibilityState !== 'visible' || !session) return; const current=session.get();if(!current)clearInternal();else if(verifiedMemberId&&current.user?.id!==verifiedMemberId){clearInternal();loadInternal();}else if(!internal)loadInternal(); });
 onRoute();
