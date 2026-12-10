@@ -1,4 +1,4 @@
-import {createPrintedCatalog} from './catalog-print.js?v=2';
+import {createPrintedCatalog} from './catalog-print.js?v=3';
 import {memberClient} from './catalog-data.js?v=2';
 import {fieldValue,fieldLabel,isPrivateField,matchesSelection,parseSelection,selectionHash} from './catalog-search.js';
 const endpoint = 'https://wgtircsltokentekqgdq.supabase.co/functions/v1/museum-catalog';

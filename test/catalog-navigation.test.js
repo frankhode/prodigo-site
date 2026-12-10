@@ -86,6 +86,7 @@ test('dossier requests only text titles; the full body is fetched from its readi
 test('printed chapters paginate every object exactly once and index the correct folios',()=>{
  const rows=Array.from({length:137},(_,i)=>({code:'P'+String(i+1).padStart(6,'0'),category:'Clase '+(i%19)}));
  const book=buildBook(rows);assert.equal(book.pages.filter(p=>p.kind==='index').length,2);
+ const counts=book.pages.filter(p=>p.kind==='index').map(p=>p.entries.length);assert.ok(Math.max(...counts)-Math.min(...counts)<=1);
  assert.deepEqual(book.pages.filter(p=>p.kind==='pieces').flatMap(p=>p.items).map(i=>i.code).sort(),rows.map(i=>i.code).sort());
  for(const chapter of book.chapters)assert.equal(book.pages[chapter.page].title,chapter.title);
  for(const single of [true,false])for(let page=0;page<book.pages.length;page++)assert.ok(spreadFor(page,book.pages.length,single).includes(page));

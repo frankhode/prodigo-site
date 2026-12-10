@@ -19,7 +19,8 @@ export function buildBook(items) {
       pages.push({kind:'pieces', title:chapter.title, continued:offset>0, items:chapter.rows.slice(offset,offset+piecesPerPage)});
     }
   }
-  for (let i=0; i<indexPages; i++) pages[i+1].entries = chapters.slice(i*indexRows,(i+1)*indexRows);
+  const entriesPerPage=Math.ceil(chapters.length/indexPages);
+  for (let i=0; i<indexPages; i++) pages[i+1].entries = chapters.slice(i*entriesPerPage,(i+1)*entriesPerPage);
   return {pages,chapters,total:items.length};
 }
 export function spreadFor(page, total, single) {
