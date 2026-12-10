@@ -213,3 +213,20 @@ test('the fullscreen reader adds ancestor tabs and restores the website on close
  assert.equal(doc.getElementById('catalog-print').hidden,true);assert.equal(doc.querySelectorAll('#listing a').length,2);
  dom.window.close();
 });
+
+test('portrait mobile sheets fill the reading area with uniform text scaling; desktop spreads retain A4',()=>{
+ for(const [width,height] of [[336,548],[370,690],[390,800]]){
+  const fit=fitBook(width,height,1,true);assert.equal(fit.adaptive,true);assert.equal(fit.width,width);assert.equal(fit.height,height);
+  assert.ok(Math.abs(A4.width*fit.scale-width)<1e-8);assert.ok(Math.abs(fit.pageHeight*fit.scale-height)<1e-8);
+  assert.ok(fit.pageHeight>A4.height);
+ }
+ const landscape=fitBook(680,220,1,true);assert.equal(landscape.adaptive,false);assert.equal(landscape.pageHeight,A4.height);
+ const spread=fitBook(1100,720,2,true);assert.equal(spread.adaptive,false);assert.equal(spread.pageHeight,A4.height);
+});
+test('ancestor tabs are above the sheet and page controls share the lower navigation bar',async()=>{
+ const {dom,doc}=await grid('#colecciones?vista=impreso&material=maquinas','fran');
+ assert.equal(doc.querySelector('.print-workspace').firstElementChild.className,'print-tabs');
+ assert.equal(doc.querySelector('.print-workspace').lastElementChild.className,'print-stage');
+ assert.equal(doc.querySelector('.print-pager').firstElementChild.getAttribute('aria-label'),'Página anterior');
+ assert.equal(doc.querySelector('.print-pager').lastElementChild.getAttribute('aria-label'),'Página siguiente');dom.window.close();
+});

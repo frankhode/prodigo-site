@@ -3,14 +3,19 @@ import {itemTitle} from './catalog-data.js?v=2';
 const collator = new Intl.Collator('es', {numeric:true, sensitivity:'base'});
 export const A4 = Object.freeze({width:840,height:1188});
 const indexRows = 22;
-export function fitBook(width,height,leaves=1) {
-  const scale=Math.max(.01,Math.min(Math.max(1,width)/(A4.width*leaves),Math.max(1,height)/A4.height));
-  return {scale,width:A4.width*leaves*scale,height:A4.height*scale};
+export function fitBook(width,height,leaves=1,adaptive=false) {
+  const availableWidth=Math.max(1,width),availableHeight=Math.max(1,height);
+  if(adaptive && leaves===1 && availableHeight>=availableWidth){
+    const scale=availableWidth/A4.width;
+    return {scale,width:availableWidth,height:availableHeight,pageHeight:availableHeight/scale,adaptive:true};
+  }
+  const scale=Math.max(.01,Math.min(availableWidth/(A4.width*leaves),availableHeight/A4.height));
+  return {scale,width:A4.width*leaves*scale,height:A4.height*scale,pageHeight:A4.height,adaptive:false};
 }
-export function gridDimensions(count) {
+export function gridDimensions(count,pageHeight=A4.height) {
   let best={columns:1,rows:1,score:0};
   for(let columns=1;columns<=Math.max(1,count);columns++){
-    const rows=Math.ceil(Math.max(1,count)/columns),cellWidth=728/columns,cellHeight=900/rows;
+    const rows=Math.ceil(Math.max(1,count)/columns),cellWidth=728/columns,cellHeight=Math.max(180,pageHeight-250)/rows;
     const caption=count>24?14:count>9?32:50;
     const score=Math.min(cellWidth,Math.max(1,cellHeight-caption)*1.15)*(1-(columns*rows-count)/Math.max(1,columns*rows)*.12);
     if(score>best.score)best={columns,rows,score};
@@ -122,7 +127,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   const media = view.matchMedia?.('(max-width: 900px)');
   const reducedMotion = view.matchMedia?.('(prefers-reduced-motion: reduce)');
   let gesture = null, turn = null, turnTimer = null, suppressClickUntil = 0;
-  let bookScale=1, resizeJob=null, restoreFocus=null;
+  let bookScale=1, pageHeight=A4.height, resizeJob=null, restoreFocus=null;
   const inertSiblings=new Map();
   const single = () => (media?.matches ?? true) || view.innerWidth/view.innerHeight<1.25;
   const shownPages = () => spreadFor(page,book.pages.length,single(),book.root);
@@ -138,7 +143,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   const inkLabel=element('label','print-ink','Fotografías'); const inkSelect=element('select');
   for (const [value,label] of [['color','Color original'],['gris','Blanco y negro']]) { const option=element('option','',label); option.value=value; inkSelect.append(option); }
   inkLabel.append(inkSelect); inkSelect.onchange=()=>navigate(page,inkSelect.value,book.path);
-  const brand=element('span','print-reader-brand','pródigo');brand.append(element('small','','Catálogo · A4'));
+  const brand=element('span','print-reader-brand','pródigo');const formatLabel=element('small','','Catálogo');brand.append(formatLabel);
   const fullscreen=button('⛶',async()=>{try{if(document.fullscreenElement===host)await document.exitFullscreen();else await host.requestFullscreen();}catch{}});
   fullscreen.className='print-fullscreen';fullscreen.setAttribute('aria-label','Usar toda la pantalla');fullscreen.title='Usar toda la pantalla';fullscreen.hidden=!host.requestFullscreen;
   const close=button('Cerrar',()=>leave());close.className='print-close';close.setAttribute('aria-label','Cerrar catálogo impreso');
@@ -159,9 +164,8 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   stage.addEventListener('keydown',event=>{if(event.target!==stage)return;if(event.key==='ArrowRight'&&!next.disabled){event.preventDefault();next.click();}if(event.key==='ArrowLeft'&&!previous.disabled){event.preventDefault();previous.click();}});
   const alwaysIndex=button('Índice general',()=>go(1,{})); alwaysIndex.className='print-index-home';
   const tabs=element('nav','print-tabs');tabs.setAttribute('aria-label','Solapas de los índices recorridos');
-  const pageTabs=element('nav','print-page-tabs');pageTabs.setAttribute('aria-label','Solapas para pasar de página');pageTabs.append(previous,next);
-  const workspace=element('div','print-workspace');workspace.append(tabs,stage,pageTabs);
-  pager.append(alwaysIndex,pageLabel,status);host.replaceChildren(controls,workspace,pager);
+  const workspace=element('div','print-workspace');workspace.append(tabs,stage);
+  pager.append(previous,alwaysIndex,pageLabel,status,next);host.replaceChildren(controls,workspace,pager);
   function leave(){if(exit)exit();else clear();}
   function openReader(){
     if(active)return;
@@ -184,11 +188,18 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   function fit(){
     if(!active)return;
     const leaves=shownPages().length;
-    const availableWidth=stage.clientWidth||view.innerWidth-104,availableHeight=stage.clientHeight||view.innerHeight-110;
-    const size=fitBook(availableWidth-16,availableHeight-16,leaves);bookScale=size.scale;
+    const availableWidth=stage.clientWidth||view.innerWidth-16,availableHeight=stage.clientHeight||view.innerHeight-142;
+    const size=fitBook(availableWidth-8,availableHeight-8,leaves,media?.matches??true);bookScale=size.scale;pageHeight=size.pageHeight;
+    host.dataset.format=size.adaptive?'movil':'a4';formatLabel.textContent=size.adaptive?'Catálogo':'Catálogo · A4';
+    surface.style.setProperty('--page-height',size.pageHeight+'px');
+    for(const grid of surface.querySelectorAll('.print-machine-grid'))applyGridLayout(grid,Number(grid.dataset.count));
     frame.style.width=size.width+'px';frame.style.height=size.height+'px';
-    surface.style.width=A4.width*leaves+'px';surface.style.height=A4.height+'px';surface.style.transform=`scale(${size.scale})`;
-    spread.style.width=A4.width*leaves+'px';spread.style.height=A4.height+'px';
+    surface.style.width=A4.width*leaves+'px';surface.style.height=size.pageHeight+'px';surface.style.transform=`scale(${size.scale})`;
+    spread.style.width=A4.width*leaves+'px';spread.style.height=size.pageHeight+'px';
+  }
+  function applyGridLayout(grid,count){
+    const layout=gridDimensions(count,pageHeight);
+    grid.style.setProperty('--grid-columns',String(layout.columns));grid.style.setProperty('--grid-rows',String(layout.rows));grid.style.setProperty('--caption-size',layout.font+'px');
   }
   function scheduleFit(){if(!active)return;if(resizeJob!==null)view.cancelAnimationFrame?.(resizeJob);resizeJob=view.requestAnimationFrame?.(()=>{resizeJob=null;fit();})??null;}
   function drawTabs(){
@@ -341,7 +352,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     } else {
       article.append(element('p','print-index-eyebrow',model.subtitle),element('h2','print-section-title',model.title));
       const grid=element('div','print-pieces print-machine-grid');grid.dataset.count=String(model.items.length);grid.dataset.dense=String(model.items.length>24);grid.dataset.compact=String(model.items.length>9);
-      const layout=gridDimensions(model.items.length);grid.style.setProperty('--grid-columns',String(layout.columns));grid.style.setProperty('--grid-rows',String(layout.rows));grid.style.setProperty('--caption-size',layout.font+'px');
+      applyGridLayout(grid,model.items.length);
       for(const item of model.items) {
         const card=element('article','print-piece');const link=element('a','print-piece-link');
         link.href='colecciones/objeto.html?codigo='+encodeURIComponent(item.code)+'&volver='+encodeURIComponent(returnHash());link.target='_blank';link.rel='noopener';
@@ -362,7 +373,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   }
   function draw() {
     cancelTurn();
-    const shown=shownPages();
+    const shown=shownPages();fit();
     host.dataset.ink=ink;spread.classList.toggle('is-cover',book.root&&shown[0]===0);spread.classList.toggle('is-single',shown.length===1);
     spread.replaceChildren(...shown.map(leaf));input.value=String(page+(book.root?0:1));input.min=book.root?'0':'1';input.max=String(book.pages.length-(book.root?1:0));
     status.textContent=book.root&&shown[0]===0?'Tapa':`${shown.map(number=>number+(book.root?0:1)).join('–')} / ${book.pages.length-(book.root?1:0)}`;
