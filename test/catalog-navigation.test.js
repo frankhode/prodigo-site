@@ -5,7 +5,7 @@ import {JSDOM} from 'jsdom';
 import * as search from '../js/catalog-search.js';
 import * as data from '../js/catalog-data.js';
 import {canPreviewCatalog} from '../js/catalog-preview.js';
-import {createPrintedCatalog,buildBook,spreadFor,swipeIntent,printCaption,dateGroup} from '../js/catalog-print.js';
+import {createPrintedCatalog,buildBook,spreadFor,swipeIntent,printCaption,dateGroup,fitBook,gridDimensions,A4} from '../js/catalog-print.js';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const root=new URL('../',import.meta.url);
 const publicRows=[{code:'P000014',category:'Máquina de escribir',brand:'Underwood',model:'5',manufacture_date:'1916'},{code:'P000015',category:'Máquina de escribir',brand:'Olivetti',model:'Lettera',manufacture_date:'1960'}];
@@ -106,8 +106,8 @@ test('material names are plural, calculators are combined, and only machines are
  assert.deepEqual(entries.find(e=>e.title==='Máquinas de escribir').path,{material:'maquinas'});
  assert.equal(book.pages.some(p=>p.kind==='pieces'),false);
 });
-test('all machine records appear exactly once through brands, models, years and paginated images',()=>{
- const rows=Array.from({length:137},(_,i)=>({code:'P'+String(i+1).padStart(6,'0'),category:'Máquina de escribir',brand:i%17?'Marca '+(i%17):'',model:i%3?'Modelo '+(i%3):'',manufacture_date:i%4?'19'+String(30+i%10):''}));
+test('all machine records appear exactly once through brands, models, years and single-sheet grids',()=>{
+ const rows=Array.from({length:137},(_,i)=>({code:'P'+String(i+1).padStart(6,'0'),category:'Máquina de escribir',brand:i%37?'Marca '+(i%37):'',model:i%3?'Modelo '+(i%3):'',manufacture_date:i%4?'19'+String(30+i%10):''}));
  const brandBook=buildBook(rows,{material:'maquinas'});const indexPages=brandBook.pages.filter(p=>p.kind==='index');
  assert.ok(indexPages.length>1);const counts=indexPages.map(p=>p.entries.length);assert.ok(Math.max(...counts)-Math.min(...counts)<=1);
  const codes=[];
@@ -183,4 +183,33 @@ test('animated sheets follow the drag and are cancelled immediately when the pri
  assert.equal(host.querySelector('.print-turn-sheet'),null);assert.equal(host.querySelector('.print-turn-underlay'),null);assert.equal(host.querySelector('.print-spread').textContent,'');assert.deepEqual(navigated,[]);
  printed.update(internalRows,{page:0,ink:'color'});pointer(w,stage,'pointerdown',300);pointer(w,stage,'pointermove',120);pointer(w,stage,'pointerup',120);
  await new Promise(resolve=>w.setTimeout(resolve,300));assert.deepEqual(navigated,[1]);dom.window.close();
+});
+
+test('A4 sheets fit portrait and landscape viewports without cropping or changing their ratio',()=>{
+ for(const [width,height] of [[240,540],[260,260],[1040,690],[1700,920]])for(const leaves of [1,2]){
+  const fit=fitBook(width,height,leaves);assert.ok(fit.width<=width+.001);assert.ok(fit.height<=height+.001);
+  assert.ok(Math.abs(fit.width/leaves/fit.height-210/297)<1e-10);
+ }
+ assert.equal(A4.width/A4.height,210/297);
+});
+test('the entire selected image grid stays on one A4 sheet even when there are many objects',()=>{
+ for(const count of [1,4,12,39,100]){
+  const rows=Array.from({length:count},(_,i)=>({...publicRows[0],code:'P'+String(i+1).padStart(6,'0')}));
+  const book=buildBook(rows,{material:'maquinas',brand:'underwood',model:'5',year:'1916'});
+  assert.equal(book.pages.length,1);assert.equal(book.pages[0].items.length,count);
+  const layout=gridDimensions(count);assert.ok(layout.columns*layout.rows>=count);assert.ok(layout.font>0);
+ }
+});
+test('the fullscreen reader adds ancestor tabs and restores the website on close and on logout',async()=>{
+ const {dom,w,doc}=await grid('#colecciones?vista=impreso&material=maquinas&marca=underwood&modelo=5&anio=1916','fran');
+ assert.equal(doc.documentElement.classList.contains('catalog-reader-open'),true);
+ assert.equal(doc.getElementById('catalog-print').getAttribute('role'),'dialog');
+ assert.equal(doc.querySelector('.site-header').inert,true);
+ assert.deepEqual([...doc.querySelectorAll('.print-bookmark')].map(b=>b.textContent),['Tapa','Índice general','Marcas','Modelos','Años','Imágenes']);
+ await clickRoute(w,doc.querySelector('.print-bookmark[title="Underwood"]'));
+ assert.match(doc.querySelector('.print-index-eyebrow').textContent,/modelos/);
+ await clickRoute(w,doc.querySelector('.print-close'));
+ assert.equal(doc.documentElement.classList.contains('catalog-reader-open'),false);assert.equal(doc.querySelector('.site-header').inert,false);
+ assert.equal(doc.getElementById('catalog-print').hidden,true);assert.equal(doc.querySelectorAll('#listing a').length,2);
+ dom.window.close();
 });

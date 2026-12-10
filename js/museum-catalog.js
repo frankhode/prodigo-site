@@ -48,7 +48,7 @@ async function ensurePrinted() {
   try {
     const {createPrintedCatalog}=await loadPrintedCatalog();
     if(g!==generation || !previewAllowed)return;
-    printed=createPrintedCatalog({host:byId('catalog-print'),showPhoto,
+    printed=createPrintedCatalog({host:byId('catalog-print'),showPhoto,exit:()=>{location.hash=routeHash(selection,0,false);},
       pageHref:(page,ink,path)=>routeHash(selection,page,true,ink,path),
       navigate:(page,ink,path)=>{location.hash=routeHash(selection,page,true,ink,path);}});
     render();
@@ -295,8 +295,8 @@ byId('catalog-retry').addEventListener('click', () => publicItems ? loadInternal
 
 function onRoute() {
   const [route, query] = location.hash.slice(1).split('?');
-  if (route !== 'colecciones') return;
-  if (items) { const reading = printView; applyRoute(); if (reading && printView) byId('catalog-print').scrollIntoView({block:'start',behavior:'instant'}); loadInternal(); }
+  if (route !== 'colecciones') {printed?.clear();return;}
+  if (items) { applyRoute();  loadInternal(); }
   else load();
 }
 window.addEventListener('hashchange', onRoute);
