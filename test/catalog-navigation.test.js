@@ -142,10 +142,11 @@ test('Fran follows numbered indices to model and date ranges, then turns through
  const model=linkWith(doc,'Olivetti Lettera, 1960'),target=Number(new URL(model.href).hash.split('pagina=')[1].split('&')[0]);
  assert.equal(model.querySelector('.print-index-number').textContent,String(target));await clickRoute(w,model);
  const link=doc.querySelector('.print-machine-grid .print-piece-link');assert.equal(link.target,'_blank');assert.match(link.href,/P000015/);
- assert.match(doc.querySelector('.print-page-count').textContent,new RegExp(`${target} / ${total}`));
- await clickRoute(w,doc.querySelector('[aria-label="Página siguiente"]'));
- assert.match(doc.querySelector('.print-page-count').textContent,new RegExp(`${target+1} / ${total}`));
- await clickRoute(w,doc.querySelector('.print-index-home'));assert.ok(linkWith(doc,'Máquinas de escribir'));
+ assert.match(doc.querySelector('.print-page-status').textContent,new RegExp(`${target} / ${total}`));
+ const nextPage=new Promise(resolve=>w.addEventListener('hashchange',resolve,{once:true}));
+ doc.querySelector('.print-stage').dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));await nextPage;await tick();
+ assert.match(doc.querySelector('.print-page-status').textContent,new RegExp(`${target+1} / ${total}`));
+ await clickRoute(w,doc.querySelector('.print-bookmark[title="Índice general"]'));assert.ok(linkWith(doc,'Máquinas de escribir'));
  await clickRoute(w,doc.getElementById('catalog-grid-view'));assert.equal(doc.getElementById('catalog-print').hidden,true);assert.equal(doc.querySelectorAll('#listing a').length,2);dom.window.close();
 });
 test('deep machine links reopen their branch, and logout removes the prototype and private results',async()=>{
@@ -180,7 +181,7 @@ test('finger swipes turn root pages without interfering with vertical scrolling 
  const before=w.location.hash;pointer(w,stage,'pointerdown',230,100);pointer(w,stage,'pointermove',220,220);pointer(w,stage,'pointerup',210,270);await tick();assert.equal(w.location.hash,before);
  pointer(w,stage,'pointerdown',60);pointer(w,stage,'pointermove',240);pointer(w,stage,'pointercancel',240);await tick();assert.equal(w.location.hash,before);dom.window.close();
 });
-test('animated sheets follow the drag and are cancelled immediately when the private view is cleared',async()=>{
+test('animated sheets survive implicit touch capture transfer and cancel when the private view is cleared',async()=>{
  const dom=windowFor('<div id="book"></div>','https://frankhode.github.io/prodigo-site/');const w=dom.window;
  w.matchMedia=query=>({matches:query.includes('max-width'),addEventListener(){}});
  const host=w.document.getElementById('book'),navigated=[];
@@ -191,7 +192,14 @@ test('animated sheets follow the drag and are cancelled immediately when the pri
  assert.ok(host.querySelector('.print-turn-sheet'));assert.match(host.querySelector('.print-turn-sheet').style.transform,/rotateY/);
  assert.equal(host.querySelector('.print-turn-sheet').getAttribute('aria-hidden'),'true');pointer(w,stage,'pointercancel',170);printed.clear();
  assert.equal(host.querySelector('.print-turn-sheet'),null);assert.equal(host.querySelector('.print-turn-underlay'),null);assert.equal(host.querySelector('.print-spread').textContent,'');assert.deepEqual(navigated,[]);
- printed.update(internalRows,{page:0,ink:'color'});pointer(w,stage,'pointerdown',300);pointer(w,stage,'pointermove',120);pointer(w,stage,'pointerup',120);
+ printed.update(internalRows,{page:0,ink:'color'});
+ const photo=host.querySelector('.print-cover-photo');
+ // Touch pointers implicitly belong to the element pressed. Its capture-loss event bubbles
+ // when the sheet takes over the horizontal drag; that is not a cancelled gesture.
+ stage.setPointerCapture=()=>pointer(w,photo,'lostpointercapture',170);
+ stage.hasPointerCapture=()=>true;
+ stage.releasePointerCapture=()=>pointer(w,stage,'lostpointercapture',120);
+ pointer(w,photo,'pointerdown',300);pointer(w,stage,'pointermove',120);pointer(w,stage,'pointerup',120);
  await new Promise(resolve=>w.setTimeout(resolve,300));assert.deepEqual(navigated,[1]);dom.window.close();
 });
 
@@ -209,7 +217,7 @@ test('large model groups use readable four-object sheets and index their full pa
   assert.equal(sheets.length,Math.ceil(count/4));assert.equal(sheets.flatMap(p=>p.items).length,count);
   const entry=book.pages.flatMap(p=>p.entries||[]).find(e=>e.key==='5');
   assert.equal(entry.endPage-entry.page+1,sheets.length);
-  for(const sheet of sheets){const layout=gridDimensions(sheet.items.length);assert.ok(layout.columns*layout.rows>=sheet.items.length);assert.equal(layout.font,40);}
+  for(const sheet of sheets){const layout=gridDimensions(sheet.items.length);assert.ok(layout.columns*layout.rows>=sheet.items.length);assert.equal(layout.font,35);}
  }
 });
 test('the fullscreen reader adds ancestor tabs and restores the website on close and on logout',async()=>{
@@ -235,10 +243,11 @@ test('portrait mobile sheets fill the reading area with uniform text scaling; de
  const landscape=fitBook(680,220,1,true);assert.equal(landscape.adaptive,false);assert.equal(landscape.pageHeight,A4.height);
  const spread=fitBook(1100,720,2,true);assert.equal(spread.adaptive,false);assert.equal(spread.pageHeight,A4.height);
 });
-test('ancestor tabs are above the sheet and page controls share the lower navigation bar',async()=>{
+test('ancestor tabs and folios replace the lower page navigation without consuming a row',async()=>{
  const {dom,doc}=await grid('#colecciones?vista=impreso&material=maquinas','fran');
  assert.equal(doc.querySelector('.print-workspace').firstElementChild.className,'print-tabs');
  assert.equal(doc.querySelector('.print-workspace').lastElementChild.className,'print-stage');
- assert.equal(doc.querySelector('.print-pager').firstElementChild.getAttribute('aria-label'),'Página anterior');
- assert.equal(doc.querySelector('.print-pager').lastElementChild.getAttribute('aria-label'),'Página siguiente');dom.window.close();
+ assert.equal(doc.querySelector('.print-pager'),null);assert.equal(doc.querySelector('[aria-label="Ir a la página"]'),null);
+ assert.ok(doc.querySelector('.print-bookmark[title="Índice general"]'));
+ assert.equal(doc.querySelector('.print-folio a'),null);assert.match(doc.querySelector('.print-folio').textContent,/\d+ \/ \d+/);dom.window.close();
 });

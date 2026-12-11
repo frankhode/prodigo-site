@@ -15,7 +15,7 @@ export function fitBook(width,height,leaves=1,adaptive=false) {
 }
 export function gridDimensions(count) {
   const columns=count===1?1:2;
-  return {columns,rows:Math.ceil(Math.max(1,count)/columns),font:40};
+  return {columns,rows:Math.ceil(Math.max(1,count)/columns),font:35};
 }
 const normalize = value => String(value || '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').replace(/\s+/g,' ');
 const materialNames = {
@@ -171,8 +171,6 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   };
   const controls = element('div','print-controls'); controls.setAttribute('aria-label','Controles del catálogo impreso');
   const button = (text, action) => { const b=element('button','',text); b.type='button'; b.onclick=action; return b; };
-  const cover=button('Tapa',()=>go(0,{})); const index=button('Índice general',()=>go(1,{}));
-  const up=button('Volver',()=>{const trail=book.pages[page].trail;go(trail.at(-1)?.page||1);});up.className='print-up';
   const inkLabel=element('label','print-ink','Fotografías'); const inkSelect=element('select');
   for (const [value,label] of [['color','Color original'],['gris','Blanco y negro']]) { const option=element('option','',label); option.value=value; inkSelect.append(option); }
   inkLabel.append(inkSelect); inkSelect.onchange=()=>navigate(page,inkSelect.value,book.path);
@@ -180,25 +178,18 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   const fullscreen=button('⛶',async()=>{try{if(document.fullscreenElement===host)await document.exitFullscreen();else await host.requestFullscreen();}catch{}});
   fullscreen.className='print-fullscreen';fullscreen.setAttribute('aria-label','Usar toda la pantalla');fullscreen.title='Usar toda la pantalla';fullscreen.hidden=!host.requestFullscreen;
   const close=button('Cerrar',()=>leave());close.className='print-close';close.setAttribute('aria-label','Cerrar catálogo impreso');
-  controls.append(brand,up,inkLabel,fullscreen,close);
-  const stage=element('div','print-stage'); stage.tabIndex=0; stage.setAttribute('aria-label','Catálogo. Deslizá el dedo o usá las flechas para pasar de página.'); const spread=element('div','print-spread');
+  controls.append(brand,inkLabel,fullscreen,close);
+  const stage=element('div','print-stage'); stage.tabIndex=0; stage.setAttribute('aria-label','Catálogo. Arrastrá la hoja hacia la izquierda para avanzar o hacia la derecha para retroceder. También podés usar las flechas del teclado.'); const spread=element('div','print-spread');
   const surface=element('div','print-book-surface'),frame=element('div','print-fit-frame');surface.append(spread);frame.append(surface);stage.append(frame);
-  const pager=element('nav','print-pager'); pager.setAttribute('aria-label','Páginas del catálogo');
-  const previous=button('Anterior',()=>step(-1));
-  const pageLabel=element('label','print-page-input','Página'); const input=element('input'); input.type='number'; input.min='0'; input.step='1'; input.setAttribute('aria-label','Ir a la página'); pageLabel.append(input);
-  const status=element('span','print-page-count'); status.setAttribute('role','status');
-  const next=button('Siguiente',()=>step(1));
-  for(const [control,symbol,label] of [[previous,'‹','Anterior'],[next,'›','Siguiente']]){
-    control.setAttribute('aria-label','Página '+(label==='Anterior'?'anterior':'siguiente'));
-    const sign=element('span','print-nav-symbol',symbol);sign.setAttribute('aria-hidden','true');
-    control.replaceChildren(sign,element('span','print-nav-label',label));
-  }
-  input.onchange=()=>{const value=Number(input.value)-(book.root?0:1);if(input.value!==''&&Number.isSafeInteger(value)&&value>=0&&value<book.pages.length)go(value);else input.value=String(page+(book.root?0:1));};
-  stage.addEventListener('keydown',event=>{if(event.target!==stage)return;if(event.key==='ArrowRight'&&!next.disabled){event.preventDefault();next.click();}if(event.key==='ArrowLeft'&&!previous.disabled){event.preventDefault();previous.click();}});
-  const alwaysIndex=button('Índice general',()=>go(1,{})); alwaysIndex.className='print-index-home';
+  const status=element('span','print-page-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  stage.addEventListener('keydown',event=>{
+    if(event.target.closest('button,input,select'))return;
+    if(event.key==='ArrowRight'){event.preventDefault();step(1);}
+    if(event.key==='ArrowLeft'){event.preventDefault();step(-1);}
+  });
   const tabs=element('nav','print-tabs');tabs.setAttribute('aria-label','Solapas de los índices recorridos');
   const workspace=element('div','print-workspace');workspace.append(tabs,stage);
-  pager.append(previous,alwaysIndex,pageLabel,status,next);host.replaceChildren(controls,workspace,pager);
+  host.replaceChildren(controls,workspace,status);
   function leave(){if(exit)exit();else clear();}
   function openReader(){
     if(active)return;
@@ -211,7 +202,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     active=true;view.requestAnimationFrame?.(()=>{if(active)close.focus({preventScroll:true});});
   }
   function clear(){
-    cancelTurn();active=false;stamp='';book=buildBook([]);spread.replaceChildren();tabs.replaceChildren();
+    cancelTurn();active=false;stamp='';book=buildBook([]);spread.replaceChildren();tabs.replaceChildren();status.textContent='';
     if(resizeJob!==null)view.cancelAnimationFrame?.(resizeJob);resizeJob=null;
     document.documentElement.classList.remove('catalog-reader-open');host.hidden=true;host.removeAttribute('role');host.removeAttribute('aria-modal');
     for(const [sibling,inert] of inertSiblings)sibling.inert=inert;inertSiblings.clear();
@@ -221,7 +212,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   function fit(){
     if(!active)return;
     const leaves=shownPages().length;
-    const availableWidth=stage.clientWidth||view.innerWidth-16,availableHeight=stage.clientHeight||view.innerHeight-142;
+    const availableWidth=stage.clientWidth||view.innerWidth-16,availableHeight=stage.clientHeight||view.innerHeight-100;
     const size=fitBook(availableWidth-8,availableHeight-8,leaves,media?.matches??true);bookScale=size.scale;pageHeight=size.pageHeight;
     host.dataset.format=size.adaptive?'movil':'a4';formatLabel.textContent=size.adaptive?'Catálogo':'Catálogo · A4';
     surface.style.setProperty('--page-height',size.pageHeight+'px');
@@ -354,7 +345,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   }
   stage.addEventListener('pointerup',event=>finishGesture(event));
   stage.addEventListener('pointercancel',event=>finishGesture(event,true));
-  stage.addEventListener('lostpointercapture',event=>{if(gesture?.id===event.pointerId)finishGesture(event,true);});
+  stage.addEventListener('lostpointercapture',event=>{if(event.target===stage&&gesture?.id===event.pointerId)finishGesture(event,true);});
   stage.addEventListener('click',event=>{if(Date.now()<suppressClickUntil){event.preventDefault();event.stopImmediatePropagation();}},true);
   function leaf(number) {
     const model=book.pages[number]; const article=element('section','print-leaf'+(model.kind==='cover'?' print-cover':''));
@@ -402,15 +393,16 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
       }
       article.append(grid);
     }
-    const foot=element('footer','print-folio');const contents=element('a','','Índice general');contents.href=pageHref?pageHref(1,ink,{}):returnHash();contents.onclick=event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();go(1,{});};foot.append(contents,element('span','',String(number+(book.root?0:1))));article.append(foot);return article;
+    const foot=element('footer','print-folio');
+    foot.append(element('span','','Pródigo'),element('span','',`${number} / ${book.pages.length-1}`));article.append(foot);return article;
   }
   function draw() {
     cancelTurn();
     const shown=shownPages();fit();
     host.dataset.ink=ink;spread.classList.toggle('is-cover',book.root&&shown[0]===0);spread.classList.toggle('is-single',shown.length===1);
-    spread.replaceChildren(...shown.map(leaf));input.value=String(page+(book.root?0:1));input.min=book.root?'0':'1';input.max=String(book.pages.length-(book.root?1:0));
+    spread.replaceChildren(...shown.map(leaf));
     status.textContent=book.root&&shown[0]===0?'Tapa':`${shown.map(number=>number+(book.root?0:1)).join('–')} / ${book.pages.length-(book.root?1:0)}`;
-    previous.disabled=shown[0]===0;next.disabled=shown.at(-1)===book.pages.length-1;cover.disabled=book.root&&shown[0]===0;index.disabled=book.root&&shown.includes(1);up.hidden=book.root;drawTabs();fit();scheduleFit();up.textContent='Volver al índice';inkSelect.value=ink;
+    drawTabs();fit();scheduleFit();inkSelect.value=ink;
   }
   media?.addEventListener('change',()=>{if(active)draw();});
   return {

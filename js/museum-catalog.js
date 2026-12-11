@@ -1,4 +1,4 @@
-import {canPreviewCatalog,loadPrintedCatalog} from './catalog-preview.js?v=4';
+import {canPreviewCatalog,loadPrintedCatalog} from './catalog-preview.js?v=5';
 import {memberClient} from './catalog-data.js?v=2';
 import {fieldValue,fieldLabel,isPrivateField,matchesSelection,parseSelection,selectionHash} from './catalog-search.js';
 const endpoint = 'https://wgtircsltokentekqgdq.supabase.co/functions/v1/museum-catalog';
