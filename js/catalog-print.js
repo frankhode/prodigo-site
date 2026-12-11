@@ -2,7 +2,8 @@ import {itemTitle} from './catalog-data.js?v=2';
 
 const collator = new Intl.Collator('es', {numeric:true, sensitivity:'base'});
 export const A4 = Object.freeze({width:840,height:1188});
-const indexRows = 22;
+const indexBudget = 810;
+export const piecesPerPage = 4;
 export function fitBook(width,height,leaves=1,adaptive=false) {
   const availableWidth=Math.max(1,width),availableHeight=Math.max(1,height);
   if(adaptive && leaves===1 && availableHeight>=availableWidth){
@@ -12,15 +13,9 @@ export function fitBook(width,height,leaves=1,adaptive=false) {
   const scale=Math.max(.01,Math.min(availableWidth/(A4.width*leaves),availableHeight/A4.height));
   return {scale,width:A4.width*leaves*scale,height:A4.height*scale,pageHeight:A4.height,adaptive:false};
 }
-export function gridDimensions(count,pageHeight=A4.height) {
-  let best={columns:1,rows:1,score:0};
-  for(let columns=1;columns<=Math.max(1,count);columns++){
-    const rows=Math.ceil(Math.max(1,count)/columns),cellWidth=728/columns,cellHeight=Math.max(180,pageHeight-250)/rows;
-    const caption=count>24?14:count>9?32:50;
-    const score=Math.min(cellWidth,Math.max(1,cellHeight-caption)*1.15)*(1-(columns*rows-count)/Math.max(1,columns*rows)*.12);
-    if(score>best.score)best={columns,rows,score};
-  }
-  return {columns:best.columns,rows:best.rows,font:Math.max(7,Math.min(15,728/best.columns/15))};
+export function gridDimensions(count) {
+  const columns=count===1?1:2;
+  return {columns,rows:Math.ceil(Math.max(1,count)/columns),font:40};
 }
 const normalize = value => String(value || '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').replace(/\s+/g,' ');
 const materialNames = {
@@ -51,7 +46,22 @@ function groupRows(rows, read, missing) {
   }
   return [...groups.values()].sort((a,b)=>collator.compare(a.title,b.title));
 }
-export function buildBook(items, requested={}) {
+// These are the dates of the catalogued specimens, not a model's production dates.
+export function dateRange(rows) {
+  const labels=[...new Set(rows.map(row=>dateGroup(row.manufacture_date)).filter(label=>label!=='Sin fecha registrada'))];
+  const years=labels.flatMap(label=>{
+    const full=[...label.matchAll(/\b(\d{4})\b/g)].map(match=>Number(match[1]));
+    const short=label.match(/\b(\d{4})\s*[–-]\s*(\d{2})\b/);
+    if(short){const start=Number(short[1]);let end=Math.floor(start/100)*100+Number(short[2]);if(end<start)end+=100;full.push(end);}
+    return full;
+  });
+  if(!years.length)return labels.join(' · ')||'Sin fecha registrada';
+  if(labels.length===1)return labels[0];
+  const first=Math.min(...years),last=Math.max(...years);
+  const approximate=labels.some(label=>/^(?:ca?\.?|circa)\s*\d/i.test(label));
+  return (approximate?'ca. ':'')+(first===last?String(first):`${first}–${last}`)+(labels.some(label=>label.includes('?'))?' ?':'');
+}
+export function buildBook(items) {
   const materials=new Map();
   for(const item of items){const category=String(item.category||'Otros materiales').trim();
     const [key,title]=materialNames[normalize(category)] || [normalize(category),category];
@@ -59,44 +69,67 @@ export function buildBook(items, requested={}) {
   }
   const chapters=[...materials.values()].sort((a,b)=>collator.compare(a.title,b.title));
   const machines=materials.get('maquinas')?.rows || [];
-  const path={},trail=[{title:'Índice general',path:{},page:1}];
-  let title='Índice general',subtitle='Tipos de material',rows=machines,entries;
-  function choose(field,groups){const chosen=groups.find(g=>g.key===requested[field]);
-    if(!chosen)return null;path[field]=chosen.key;rows=chosen.rows;return chosen;
-  }
-  if(requested.material==='maquinas' && machines.length){
-    path.material='maquinas';title='Máquinas de escribir';subtitle='Índice de marcas';
-    trail.push({title:'Máquinas de escribir',path:{...path},page:0});
-    const brands=groupRows(rows,item=>item.brand,'Sin marca registrada');
-    const brand=choose('brand',brands);
-    if(!brand)entries=brands.map(group=>({...group,path:{...path,brand:group.key},page:0}));
-    else {
-      title=brand.title;subtitle='Índice de modelos';trail.push({title:brand.title,path:{...path},page:0});
-      const models=groupRows(rows,item=>item.model,'Sin modelo registrado');
-      const model=choose('model',models);
-      if(!model)entries=models.map(group=>({...group,path:{...path,model:group.key},page:0}));
-      else {
-        title=brand.title+' · '+model.title;subtitle='Índice de años';trail.push({title:model.title,path:{...path},page:0});
-        const years=groupRows(rows,item=>dateGroup(item.manufacture_date),'Sin fecha registrada').sort((a,b)=>{
-          const first=value=>Number(value.match(/\b\d{4}\b/)?.[0])||Infinity;
-          return first(a.title)-first(b.title)||collator.compare(a.title,b.title);
-        });
-        const year=choose('year',years);
-        if(!year)entries=years.map(group=>({...group,path:{...path,year:group.key},page:0}));
-        else {subtitle=year.title;trail.push({title:year.title,path:{...path},page:0});}
-      }
+  const pages=[{kind:'cover',trail:[]}];
+  const general={title:'Índice general',label:'Índice general',page:1,path:{}};
+  // Reserve every index and image page first; references below point into this same sequence.
+  function addIndex(title,subtitle,entries,trail){
+    const chunks=[];let chunk=[],height=0;
+    for(const entry of entries){
+      const cost=Math.max(118,Math.ceil(entry.title.length/26)*48+52);
+      if(chunk.length&&height+cost>indexBudget){chunks.push(chunk);chunk=[];height=0;}
+      entry.rowHeight=cost;chunk.push(entry);height+=cost;
     }
-  } else entries=chapters.map(group=>({...group,path:group.key==='maquinas'?{material:'maquinas'}:null,page:0,disabled:group.key!=='maquinas'}));
-  const root=!path.material;
-  const pages=root?[{kind:'cover'}]:[];
-  if(entries){
-    const count=Math.max(1,Math.ceil(entries.length/indexRows));const size=Math.ceil(entries.length/count);
-    for(let i=0;i<count;i++)pages.push({kind:'index',title,subtitle,entries:entries.slice(i*size,(i+1)*size),part:i+1,parts:count});
-  } else {
-    const sorted=[...rows].sort((a,b)=>collator.compare(a.code,b.code));
-    pages.push({kind:'pieces',title,subtitle,items:sorted});
+    if(chunk.length||!chunks.length)chunks.push(chunk);
+    const first=pages.length;
+    chunks.forEach((entries,i)=>pages.push({kind:'index',title,subtitle,entries,part:i+1,parts:chunks.length,trail}));
+    return first;
   }
-  return {pages,chapters,total:items.length,path,trail,root,pieceTotal:rows.length};
+  const materialEntries=chapters.map(group=>({...group,path:{},disabled:group.key!=='maquinas'}));
+  addIndex('Índice general','Tipos de material',materialEntries,[general]);
+  const brands=groupRows(machines,item=>item.brand,'Sin marca registrada');
+  const machineIndex={title:'Máquinas de escribir',label:'Marcas',page:pages.length,path:{}};
+  const brandEntries=brands.map(group=>({...group,path:{}}));
+  if(machines.length)addIndex('Máquinas de escribir','Índice de marcas',brandEntries,[general,machineIndex]);
+  const targets=new Map();
+  targets.set('maquinas',machineIndex.page);
+  for(const [brandNumber,brand] of brands.entries()){
+    const models=groupRows(brand.rows,item=>item.model,'Sin modelo registrado');
+    for(const model of models){
+      model.rows.sort((a,b)=>{
+        const year=row=>Number(String(row.manufacture_date||'').match(/\b\d{4}\b/)?.[0])||Infinity;
+        return year(a)-year(b)||collator.compare(a.code,b.code);
+      });
+    }
+    const modelEntries=models.map(model=>({...model,title:`${brand.title} ${model.title}, ${dateRange(model.rows)}`,path:{}}));
+    const brandIndex={title:brand.title,label:'Modelos',page:pages.length,path:{}};
+    const trail=[general,machineIndex,brandIndex];
+    const brandPage=addIndex(brand.title,'Modelos y fechas de los ejemplares',modelEntries,trail);
+    const sorted=models.flatMap(model=>model.rows);
+    const objectPages=new Map();
+    for(let offset=0;offset<sorted.length;offset+=piecesPerPage){
+      const rows=sorted.slice(offset,offset+piecesPerPage),number=pages.length;
+      for(const row of rows)objectPages.set(row.code,number);
+      const sameModel=rows.every(row=>normalize(row.model)===normalize(rows[0].model));
+      const title=sameModel?`${brand.title} ${String(rows[0].model||'Sin modelo registrado').trim()}`:brand.title;
+      pages.push({kind:'pieces',title,subtitle:`${dateRange(rows)} · Máquinas de escribir`,items:rows,trail,brand:brand.key});
+    }
+    brandEntries[brandNumber].page=brandPage;brandEntries[brandNumber].endPage=pages.length-1;
+    targets.set(`maquinas/${brand.key}`,brandPage);
+    models.forEach((model,i)=>{
+      modelEntries[i].page=Math.min(...model.rows.map(row=>objectPages.get(row.code)));
+      modelEntries[i].endPage=Math.max(...model.rows.map(row=>objectPages.get(row.code)));
+      targets.set(`maquinas/${brand.key}/${model.key}`,modelEntries[i].page);
+    });
+  }
+  const machineEntry=materialEntries.find(entry=>entry.key==='maquinas');
+  if(machineEntry){machineEntry.page=machineIndex.page;machineEntry.endPage=pages.length-1;}
+  function resolvePage(requested={}){
+    if(requested.material!=='maquinas'||!machines.length)return 0;
+    const keys=['maquinas'];if(requested.brand)keys.push(requested.brand);if(requested.model)keys.push(requested.model);
+    while(keys.length){const page=targets.get(keys.join('/'));if(page!==undefined)return page;keys.pop();}
+    return 0;
+  }
+  return {pages,chapters,total:items.length,path:{},root:true,pieceTotal:machines.length,resolvePage};
 }
 export function spreadFor(page, total, single, cover=true) {
   const safe = Math.max(0, Math.min(total-1, Math.trunc(Number(page)) || 0));
@@ -139,7 +172,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   const controls = element('div','print-controls'); controls.setAttribute('aria-label','Controles del catálogo impreso');
   const button = (text, action) => { const b=element('button','',text); b.type='button'; b.onclick=action; return b; };
   const cover=button('Tapa',()=>go(0,{})); const index=button('Índice general',()=>go(1,{}));
-  const up=button('Volver',()=>{const parent=book.trail.at(-2)||book.trail[0];go(parent.page,parent.path);});up.className='print-up';
+  const up=button('Volver',()=>{const trail=book.pages[page].trail;go(trail.at(-1)?.page||1);});up.className='print-up';
   const inkLabel=element('label','print-ink','Fotografías'); const inkSelect=element('select');
   for (const [value,label] of [['color','Color original'],['gris','Blanco y negro']]) { const option=element('option','',label); option.value=value; inkSelect.append(option); }
   inkLabel.append(inkSelect); inkSelect.onchange=()=>navigate(page,inkSelect.value,book.path);
@@ -203,12 +236,12 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   }
   function scheduleFit(){if(!active)return;if(resizeJob!==null)view.cancelAnimationFrame?.(resizeJob);resizeJob=view.requestAnimationFrame?.(()=>{resizeJob=null;fit();})??null;}
   function drawTabs(){
-    const list=[{title:'Tapa',page:0,path:{}},...book.trail];
+    const list=[{title:'Tapa',label:'Tapa',page:0,path:{}},...book.pages[page].trail];
     tabs.replaceChildren(...list.map((entry,i)=>{
-      const label=i===0?'Tapa':!entry.path.material?'Índice general':entry.path.year?'Imágenes':entry.path.model?'Años':entry.path.brand?'Modelos':'Marcas';
+      const label=entry.label;
       const tab=button(label,()=>go(entry.page,entry.path));tab.title=entry.title;tab.className='print-bookmark';
       tab.setAttribute('aria-label',i===0?'Volver a la tapa':`Volver a ${label.toLocaleLowerCase('es')}: ${entry.title}`);
-      const current=i===0?book.root&&page===0:i===list.length-1&&!(book.root&&page===0);
+      const current=page===entry.page;
       tab.disabled=current;if(current)tab.setAttribute('aria-current','page');return tab;
     }));
   }
@@ -225,7 +258,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   if(view.ResizeObserver)new view.ResizeObserver(scheduleFit).observe(stage);
   function go(number,path=book.path) {
     cancelTurn();
-    navigate(Math.max(0,number),ink,path);
+    navigate(Math.max(0,number),ink,{});
   }
   function step(direction) {
     const target=destination(direction);
@@ -332,7 +365,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
       const machines=book.chapters.find(c=>c.key==='maquinas')?.rows || [];
       const hero=machines.find(i=>/underwood/i.test(i.brand||'') && /^(5|model 5|nº 5)$/i.test(i.model||'') && i.photo_count!==0) || machines.find(i=>i.photo_count!==0) || book.chapters.flatMap(c=>c.rows).find(i=>i.photo_count!==0);
       if(hero) {const image=element('div','print-photo print-cover-photo');showPhoto(image,hero);border.append(image);}
-      border.append(element('p','print-cover-topics',book.chapters.map(c=>c.title).slice(0,5).join(' · ')),element('p','print-edition',`${book.total} ${book.total===1?'pieza':'piezas'} · ${book.chapters.length} ${book.chapters.length===1?'sección':'secciones'}`),button('Abrir catálogo',()=>go(1,{})));
+      border.append(element('p','print-cover-topics',book.chapters.map(c=>c.title).slice(0,5).join(' · ')),element('p','print-edition',`${book.total} piezas · ${book.pages.length-1} páginas`),button('Abrir catálogo',()=>go(1,{})));
       article.append(border);return article;
     }
     const header=element('header','print-running-head');header.append(element('span','','Pródigo'),element('span','','Catálogo general'));article.append(header);
@@ -344,8 +377,8 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
         const row=element('li');const link=element(entry.disabled?'div':'a','print-index-link');
         if(entry.disabled){link.classList.add('is-pending');link.setAttribute('aria-disabled','true');}
         else {link.href=pageHref ? pageHref(entry.page,ink,entry.path) : returnHash();link.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();go(entry.page,entry.path);};}
-        const title=element('span','print-index-title',entry.title);title.append(element('small','',`${entry.rows.length} ${entry.rows.length===1?'pieza':'piezas'}`));
-        const leader=element('span','print-index-leader');leader.setAttribute('aria-hidden','true');link.append(title,leader,element('span','print-index-number',entry.disabled?'En preparación':'Ver'));row.append(link);list.append(row);
+        row.style.minHeight=entry.rowHeight+'px';const title=element('span','print-index-title',entry.title);title.append(element('small','',`${entry.rows.length} ${entry.rows.length===1?'pieza':'piezas'}`));
+        const leader=element('span','print-index-leader');leader.setAttribute('aria-hidden','true');link.append(title,leader,element('span','print-index-number',entry.disabled?'En preparación':entry.endPage>entry.page?`${entry.page}–${entry.endPage}`:String(entry.page)));row.append(link);list.append(row);
       }
       if(!model.entries.length) article.append(element('p','print-empty','No hay piezas para esta selección.'));
       article.append(list);
@@ -377,12 +410,12 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     host.dataset.ink=ink;spread.classList.toggle('is-cover',book.root&&shown[0]===0);spread.classList.toggle('is-single',shown.length===1);
     spread.replaceChildren(...shown.map(leaf));input.value=String(page+(book.root?0:1));input.min=book.root?'0':'1';input.max=String(book.pages.length-(book.root?1:0));
     status.textContent=book.root&&shown[0]===0?'Tapa':`${shown.map(number=>number+(book.root?0:1)).join('–')} / ${book.pages.length-(book.root?1:0)}`;
-    previous.disabled=shown[0]===0;next.disabled=shown.at(-1)===book.pages.length-1;cover.disabled=book.root&&shown[0]===0;index.disabled=book.root&&shown.includes(1);up.hidden=book.root;drawTabs();fit();scheduleFit();up.textContent=book.path.year?'Volver a años':book.path.model?'Volver a modelos':book.path.brand?'Volver a marcas':'Volver al índice';inkSelect.value=ink;
+    previous.disabled=shown[0]===0;next.disabled=shown.at(-1)===book.pages.length-1;cover.disabled=book.root&&shown[0]===0;index.disabled=book.root&&shown.includes(1);up.hidden=book.root;drawTabs();fit();scheduleFit();up.textContent='Volver al índice';inkSelect.value=ink;
   }
   media?.addEventListener('change',()=>{if(active)draw();});
   return {
-    update(items,options) {openReader();const nextStamp=JSON.stringify([items,options.path||{}]);page=options.page;ink=options.ink==='gris'?'gris':'color';
-      if(stamp!==nextStamp){stamp=nextStamp;book=buildBook(items,options.path);}page=Math.max(0,Math.min(book.pages.length-1,Math.trunc(Number(page))||0));draw();},
+    update(items,options) {openReader();const nextStamp=JSON.stringify(items);page=options.page;ink=options.ink==='gris'?'gris':'color';
+      if(stamp!==nextStamp){stamp=nextStamp;book=buildBook(items);}if(!Number(page)&&options.path?.material)page=book.resolvePage(options.path);page=Math.max(0,Math.min(book.pages.length-1,Math.trunc(Number(page))||0));draw();},
     clear,
   };
 }

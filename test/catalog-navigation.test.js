@@ -5,7 +5,7 @@ import {JSDOM} from 'jsdom';
 import * as search from '../js/catalog-search.js';
 import * as data from '../js/catalog-data.js';
 import {canPreviewCatalog} from '../js/catalog-preview.js';
-import {createPrintedCatalog,buildBook,spreadFor,swipeIntent,printCaption,dateGroup,fitBook,gridDimensions,A4} from '../js/catalog-print.js';
+import {createPrintedCatalog,buildBook,spreadFor,swipeIntent,printCaption,dateGroup,fitBook,gridDimensions,dateRange,piecesPerPage,A4} from '../js/catalog-print.js';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const root=new URL('../',import.meta.url);
 const publicRows=[{code:'P000014',category:'Máquina de escribir',brand:'Underwood',model:'5',manufacture_date:'1916'},{code:'P000015',category:'Máquina de escribir',brand:'Olivetti',model:'Lettera',manufacture_date:'1960'}];
@@ -103,39 +103,49 @@ test('material names are plural, calculators are combined, and only machines are
  const book=buildBook([...publicRows,{code:'P000100',category:'Fotografía'},{code:'P000101',category:'Calculadora'},{code:'P000102',category:'Calculadora o sumadora'}]);
  assert.equal(book.pages[0].kind,'cover');const entries=book.pages.filter(p=>p.kind==='index').flatMap(p=>p.entries);
  assert.equal(entries.find(e=>e.title==='Calculadoras').rows.length,2);assert.equal(entries.find(e=>e.title==='Fotografías').disabled,true);
- assert.deepEqual(entries.find(e=>e.title==='Máquinas de escribir').path,{material:'maquinas'});
- assert.equal(book.pages.some(p=>p.kind==='pieces'),false);
+ assert.ok(entries.find(e=>e.title==='Máquinas de escribir').page>1);
+ assert.deepEqual(book.pages.filter(p=>p.kind==='pieces').flatMap(p=>p.items.map(row=>row.code)).sort(),publicRows.map(row=>row.code).sort());
 });
-test('all machine records appear exactly once through brands, models, years and single-sheet grids',()=>{
- const rows=Array.from({length:137},(_,i)=>({code:'P'+String(i+1).padStart(6,'0'),category:'Máquina de escribir',brand:i%37?'Marca '+(i%37):'',model:i%3?'Modelo '+(i%3):'',manufacture_date:i%4?'19'+String(30+i%10):''}));
- const brandBook=buildBook(rows,{material:'maquinas'});const indexPages=brandBook.pages.filter(p=>p.kind==='index');
- assert.ok(indexPages.length>1);const counts=indexPages.map(p=>p.entries.length);assert.ok(Math.max(...counts)-Math.min(...counts)<=1);
- const codes=[];
- for(const brand of indexPages.flatMap(p=>p.entries)){
-  const models=buildBook(rows,brand.path).pages.flatMap(p=>p.entries||[]);
-  for(const model of models){
-   const years=buildBook(rows,model.path).pages.flatMap(p=>p.entries||[]);
-   for(const year of years){const book=buildBook(rows,year.path);assert.equal(book.pages.every(p=>p.kind==='pieces'),true);
-    assert.equal(book.trail.at(-2).path.model,model.path.model);codes.push(...book.pages.flatMap(p=>p.items.map(i=>i.code)));
-   }
+test('the entire collection has one deterministic page sequence and correct absolute index references',()=>{
+ const rows=Array.from({length:583},(_,i)=>({code:'P'+String(i+1).padStart(6,'0'),category:'Máquina de escribir',brand:i%37?'Marca '+(i%37):'',model:i%3?'Modelo '+(i%3):'',manufacture_date:i%4?'19'+String(30+i%10):''}));
+ const book=buildBook(rows),pieces=book.pages.filter(p=>p.kind==='pieces');
+ assert.deepEqual(pieces.flatMap(p=>p.items.map(i=>i.code)).sort(),rows.map(i=>i.code).sort());
+ assert.ok(pieces.every(p=>p.items.length<=piecesPerPage));
+ for(const [number,page]of book.pages.entries()){
+  if(page.kind==='index')for(const entry of page.entries){
+   assert.ok(entry.page>number||page.title==='Índice general');assert.ok(entry.endPage>=entry.page);
+   const target=book.pages[entry.page];assert.ok(target);
+   const found=book.pages.slice(entry.page,entry.endPage+1).flatMap(p=>p.items||[]).map(row=>row.code);
+   assert.ok(entry.rows.every(row=>found.includes(row.code)));
   }
  }
- assert.deepEqual(codes.sort(),rows.map(i=>i.code).sort());
- const invalid=buildBook(rows,{material:'maquinas',brand:'inventada',model:'x',year:'2026'});assert.deepEqual(invalid.path,{material:'maquinas'});
- assert.equal(dateGroup('ca. 1930'),'ca. 1930');assert.equal(dateGroup('1930-1940'),'1930-1940');assert.equal(dateGroup('1938-39'),'1938-39');assert.equal(dateGroup('1935?'),'1935?');assert.equal(dateGroup('17/12/1935'),'1935');assert.equal(dateGroup(''),'Sin fecha registrada');
+ assert.deepEqual(buildBook(rows,{material:'maquinas',brand:'inventada'}).pages,book.pages);
+ assert.equal(book.pages.some(p=>p.subtitle==='Índice de años'),false);
 });
-test('Fran follows cover, materials, brands, models and years to a clear image grid, then returns to the general index',async()=>{
+test('model entries combine all specimen dates and keep unknown, approximate and uncertain dates',()=>{
+ const dates=['1963','1980','ca. 1970',''];const rows=dates.map((manufacture_date,i)=>({...publicRows[1],model:'Lettera 32',manufacture_date,code:'P'+i}));
+ const book=buildBook(rows),entry=book.pages.flatMap(p=>p.entries||[]).find(e=>e.key==='lettera 32');
+ assert.equal(entry.title,'Olivetti Lettera 32, ca. 1963–1980');assert.equal(entry.rows.length,4);
+ assert.equal(book.resolvePage({material:'maquinas',brand:'olivetti',model:'lettera 32',year:'1963'}),entry.page);
+ assert.equal(dateRange([{manufacture_date:'1938-39'},{manufacture_date:'1942?'}]),'1938–1942 ?');
+ assert.equal(dateRange([{}]),'Sin fecha registrada');assert.equal(dateRange([{manufacture_date:'ca. 1930'}]),'ca. 1930');
+ assert.equal(dateGroup('17/12/1935'),'1935');assert.equal(dateGroup('1935?'),'1935?');
+});
+test('Fran follows numbered indices to model and date ranges, then turns through the same complete book',async()=>{
  const {dom,w,doc}=await grid('#colecciones?vista=impreso&tinta=trama','fran');
  assert.ok(doc.querySelector('.print-cover'));assert.equal(doc.getElementById('catalog-print').dataset.ink,'color');
  assert.equal(doc.querySelector('.print-ink option[value="trama"]'),null);
+ const total=buildBook(internalRows).pages.length-1;
  await clickRoute(w,doc.querySelector('.print-cover button'));await clickRoute(w,linkWith(doc,'Máquinas de escribir'));
  assert.match(doc.querySelector('.print-index-eyebrow').textContent,/marcas/);await clickRoute(w,linkWith(doc,'Olivetti'));
- assert.match(doc.querySelector('.print-index-eyebrow').textContent,/modelos/);await clickRoute(w,linkWith(doc,'Lettera'));
- assert.match(doc.querySelector('.print-index-eyebrow').textContent,/años/);await clickRoute(w,linkWith(doc,'1960'));
+ assert.match(doc.querySelector('.print-index-eyebrow').textContent,/Modelos y fechas/);
+ const model=linkWith(doc,'Olivetti Lettera, 1960'),target=Number(new URL(model.href).hash.split('pagina=')[1].split('&')[0]);
+ assert.equal(model.querySelector('.print-index-number').textContent,String(target));await clickRoute(w,model);
  const link=doc.querySelector('.print-machine-grid .print-piece-link');assert.equal(link.target,'_blank');assert.match(link.href,/P000015/);
- assert.match(w.location.hash,/material=maquinas/);assert.match(w.location.hash,/marca=olivetti/);assert.match(w.location.hash,/modelo=lettera/);assert.match(w.location.hash,/anio=1960/);
- await clickRoute(w,doc.querySelector('.print-up'));assert.match(doc.querySelector('.print-index-eyebrow').textContent,/años/);
- await clickRoute(w,doc.querySelector('.print-index-home'));assert.ok(linkWith(doc,'Máquinas de escribir'));assert.equal(new URLSearchParams(w.location.hash.split('?')[1]).has('marca'),false);
+ assert.match(doc.querySelector('.print-page-count').textContent,new RegExp(`${target} / ${total}`));
+ await clickRoute(w,doc.querySelector('[aria-label="Página siguiente"]'));
+ assert.match(doc.querySelector('.print-page-count').textContent,new RegExp(`${target+1} / ${total}`));
+ await clickRoute(w,doc.querySelector('.print-index-home'));assert.ok(linkWith(doc,'Máquinas de escribir'));
  await clickRoute(w,doc.getElementById('catalog-grid-view'));assert.equal(doc.getElementById('catalog-print').hidden,true);assert.equal(doc.querySelectorAll('#listing a').length,2);dom.window.close();
 });
 test('deep machine links reopen their branch, and logout removes the prototype and private results',async()=>{
@@ -144,7 +154,7 @@ test('deep machine links reopen their branch, and logout removes the prototype a
  w.dispatchEvent(new w.StorageEvent('storage',{key:'auth',newValue:null}));
  assert.equal(doc.querySelector('.print-piece-link'),null);assert.equal(doc.getElementById('catalog-print').hidden,true);assert.equal(doc.getElementById('catalog-view-toggle').hidden,true);assert.equal(doc.querySelectorAll('#listing a').length,2);dom.window.close();
 });
-test('printed spreads support a cover and branch-local page numbering',()=>{
+test('printed spreads support a cover and continuous recto-verso page numbering',()=>{
  assert.deepEqual(spreadFor(0,10,false),[0]);assert.deepEqual(spreadFor(2,10,false),[1,2]);
  assert.deepEqual(spreadFor(0,10,false,false),[0,1]);assert.deepEqual(spreadFor(3,10,false,false),[2,3]);
  assert.deepEqual(spreadFor(1000,10,false),[9]);assert.deepEqual(spreadFor(-10,10,false),[0]);
@@ -192,12 +202,14 @@ test('A4 sheets fit portrait and landscape viewports without cropping or changin
  }
  assert.equal(A4.width/A4.height,210/297);
 });
-test('the entire selected image grid stays on one A4 sheet even when there are many objects',()=>{
+test('large model groups use readable four-object sheets and index their full page range',()=>{
  for(const count of [1,4,12,39,100]){
   const rows=Array.from({length:count},(_,i)=>({...publicRows[0],code:'P'+String(i+1).padStart(6,'0')}));
-  const book=buildBook(rows,{material:'maquinas',brand:'underwood',model:'5',year:'1916'});
-  assert.equal(book.pages.length,1);assert.equal(book.pages[0].items.length,count);
-  const layout=gridDimensions(count);assert.ok(layout.columns*layout.rows>=count);assert.ok(layout.font>0);
+  const book=buildBook(rows),sheets=book.pages.filter(page=>page.kind==='pieces');
+  assert.equal(sheets.length,Math.ceil(count/4));assert.equal(sheets.flatMap(p=>p.items).length,count);
+  const entry=book.pages.flatMap(p=>p.entries||[]).find(e=>e.key==='5');
+  assert.equal(entry.endPage-entry.page+1,sheets.length);
+  for(const sheet of sheets){const layout=gridDimensions(sheet.items.length);assert.ok(layout.columns*layout.rows>=sheet.items.length);assert.equal(layout.font,40);}
  }
 });
 test('the fullscreen reader adds ancestor tabs and restores the website on close and on logout',async()=>{
@@ -205,9 +217,9 @@ test('the fullscreen reader adds ancestor tabs and restores the website on close
  assert.equal(doc.documentElement.classList.contains('catalog-reader-open'),true);
  assert.equal(doc.getElementById('catalog-print').getAttribute('role'),'dialog');
  assert.equal(doc.querySelector('.site-header').inert,true);
- assert.deepEqual([...doc.querySelectorAll('.print-bookmark')].map(b=>b.textContent),['Tapa','Índice general','Marcas','Modelos','Años','Imágenes']);
+ assert.deepEqual([...doc.querySelectorAll('.print-bookmark')].map(b=>b.textContent),['Tapa','Índice general','Marcas','Modelos']);
  await clickRoute(w,doc.querySelector('.print-bookmark[title="Underwood"]'));
- assert.match(doc.querySelector('.print-index-eyebrow').textContent,/modelos/);
+ assert.match(doc.querySelector('.print-index-eyebrow').textContent,/Modelos/);
  await clickRoute(w,doc.querySelector('.print-close'));
  assert.equal(doc.documentElement.classList.contains('catalog-reader-open'),false);assert.equal(doc.querySelector('.site-header').inert,false);
  assert.equal(doc.getElementById('catalog-print').hidden,true);assert.equal(doc.querySelectorAll('#listing a').length,2);
