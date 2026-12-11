@@ -2,8 +2,8 @@ import {itemTitle} from './catalog-data.js?v=2';
 
 const collator = new Intl.Collator('es', {numeric:true, sensitivity:'base'});
 export const A4 = Object.freeze({width:840,height:1188});
-const indexBudget = 810;
-export const piecesPerPage = 4;
+const indexBudget = 930;
+export const piecesPerPage = 6;
 export function fitBook(width,height,leaves=1,adaptive=false) {
   const availableWidth=Math.max(1,width),availableHeight=Math.max(1,height);
   if(adaptive && leaves===1 && availableHeight>=availableWidth){
@@ -15,7 +15,7 @@ export function fitBook(width,height,leaves=1,adaptive=false) {
 }
 export function gridDimensions(count) {
   const columns=count===1?1:2;
-  return {columns,rows:Math.ceil(Math.max(1,count)/columns),font:35};
+  return {columns,rows:Math.ceil(Math.max(1,count)/columns),font:31};
 }
 const normalize = value => String(value || '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').replace(/\s+/g,' ');
 const materialNames = {
@@ -74,10 +74,11 @@ export function buildBook(items) {
   // Reserve every index and image page first; references below point into this same sequence.
   function addIndex(title,subtitle,entries,trail){
     const chunks=[];let chunk=[],height=0;
+    const budget=indexBudget-Math.max(0,Math.ceil(title.length/34)-1)*45;
     for(const entry of entries){
-      const cost=Math.max(118,Math.ceil(entry.title.length/26)*48+52);
-      if(chunk.length&&height+cost>indexBudget){chunks.push(chunk);chunk=[];height=0;}
-      entry.rowHeight=cost;chunk.push(entry);height+=cost;
+      const cost=Math.max(62,Math.ceil((entry.title.length+12)/40)*37+18);
+      if(chunk.length&&height+cost>budget){chunks.push(chunk);chunk=[];height=0;}
+      entry.rowHeight=cost;chunk.push(entry);height+=cost+2;
     }
     if(chunk.length||!chunks.length)chunks.push(chunk);
     const first=pages.length;
@@ -106,8 +107,10 @@ export function buildBook(items) {
     const brandPage=addIndex(brand.title,'Modelos y fechas de los ejemplares',modelEntries,trail);
     const sorted=models.flatMap(model=>model.rows);
     const objectPages=new Map();
-    for(let offset=0;offset<sorted.length;offset+=piecesPerPage){
-      const rows=sorted.slice(offset,offset+piecesPerPage),number=pages.length;
+    for(let offset=0;offset<sorted.length;){
+      const candidates=sorted.slice(offset,offset+piecesPerPage);
+      const capacity=candidates.some(row=>{const caption=printCaption(row);return caption.heading.length>52||caption.details.join(' · ').length>50;})?4:piecesPerPage;
+      const rows=sorted.slice(offset,offset+capacity),number=pages.length;offset+=rows.length;
       for(const row of rows)objectPages.set(row.code,number);
       const sameModel=rows.every(row=>normalize(row.model)===normalize(rows[0].model));
       const title=sameModel?`${brand.title} ${String(rows[0].model||'Sin modelo registrado').trim()}`:brand.title;
@@ -136,6 +139,15 @@ export function spreadFor(page, total, single, cover=true) {
   const first = single || cover&&safe===0 ? safe : cover ? (safe%2===0 ? safe-1 : safe) : safe-safe%2;
   return cover&&first===0 || single || first+1>=total ? [first] : [first,first+1];
 }
+// Arc-length preserving cylindrical bend: adjacent strips share the same edge.
+// Both end states are flat, while intermediate strips have different tangents.
+export function pageCurve(progress,width,segments=20) {
+  const p=Math.max(0,Math.min(1,progress)),base=Math.PI*p,bend=.9*Math.sin(Math.PI*p),start=base-bend;
+  const position=s=>bend>1e-6?
+    {x:width*(Math.sin(start+2*bend*s)-Math.sin(start))/(2*bend),z:width*(Math.cos(start)-Math.cos(start+2*bend*s))/(2*bend)}:
+    {x:width*s*Math.cos(base),z:width*s*Math.sin(base)};
+  return Array.from({length:segments},(_,i)=>({...position(i/segments),angle:(start+2*bend*(i+.5)/segments)*180/Math.PI}));
+}
 export function swipeIntent(dx, dy, width, milliseconds) {
   const distance = Math.abs(dx);
   if (distance < 32 || distance < Math.abs(dy) * 1.3) return 0;
@@ -159,7 +171,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   const view = document.defaultView;
   const media = view.matchMedia?.('(max-width: 900px)');
   const reducedMotion = view.matchMedia?.('(prefers-reduced-motion: reduce)');
-  let gesture = null, turn = null, turnTimer = null, suppressClickUntil = 0;
+  let gesture = null, turn = null, turnTimer = null, turnFrame = null, suppressClickUntil = 0;
   let bookScale=1, pageHeight=A4.height, resizeJob=null, restoreFocus=null;
   const inertSiblings=new Map();
   const single = () => (media?.matches ?? true) || view.innerWidth/view.innerHeight<1.25;
@@ -261,9 +273,10 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   function cancelTurn() {
     if (turnTimer!==null) view.clearTimeout(turnTimer);
     turnTimer=null;
+    if(turnFrame!==null)view.cancelAnimationFrame?.(turnFrame);turnFrame=null;
     const current=gesture;gesture=null;
     if (current?.captured && stage.hasPointerCapture?.(current.id)) stage.releasePointerCapture(current.id);
-    turn?.sheet.remove(); turn?.under.remove(); turn=null;
+    turn?.sheet.remove(); turn?.under.remove(); turn?.shadow.remove(); turn=null;
     stage.classList.remove('is-turning');
   }
   function beginTurn(direction,target) {
@@ -282,34 +295,59 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     const full=current.length===1;
     const width=full ? rect.width : rect.width/2;
     Object.assign(under.style,{left:spread.offsetLeft+'px',top:spread.offsetTop+'px',width:rect.width+'px',height:rect.height+'px'});
-    Object.assign(sheet.style,{left:(spread.offsetLeft+(direction>0&&!full?width:0))+'px',top:spread.offsetTop+'px',width:width+'px',height:rect.height+'px',transformOrigin:direction>0?'left center':'right center'});
-    const front=element('div','print-turn-face print-turn-front');
-    front.append(spread.children[direction>0?current.length-1:0].cloneNode(true));
-    const back=element('div','print-turn-face print-turn-back');
-    back.append(under.children[direction>0?0:nextPages.length-1].cloneNode(true));
+    Object.assign(sheet.style,{left:(spread.offsetLeft+(direction>0&&!full?width:0))+'px',top:spread.offsetTop+'px',width:width+'px',height:rect.height+'px'});
+    const frontPage=spread.children[direction>0?current.length-1:0];
+    const backPage=under.children[direction>0?0:nextPages.length-1];
     if(current.length===2 && nextPages.length===2){
       const fixed=direction>0?0:1;
       under.replaceChild(spread.children[fixed].cloneNode(true),under.children[fixed]);
     }
-    sheet.append(front,back);surface.append(under,sheet);
-    stage.classList.add('is-turning');
-    turn={sheet,under,direction,target,width:width*bookScale};
+    // Narrow clipped strips follow one continuous arc; front and reverse share each tangent.
+    const strips=[],segments=20,stripWidth=width/segments;
+    for(let i=0;i<segments;i++){
+      const strip=element('div','print-curl-strip');
+      strip.style.width=(stripWidth+.7)+'px';strip.style.transformOrigin=direction>0?'left center':'right center';
+      const front=element('div','print-turn-face print-turn-front'),back=element('div','print-turn-face print-turn-back');
+      const source=direction>0?i*stripWidth:width-(i+1)*stripWidth;
+      const frontCopy=frontPage.cloneNode(true),backCopy=backPage.cloneNode(true);
+      frontCopy.style.left=-source+'px';backCopy.style.left=-(width-source-stripWidth)+'px';
+      front.append(frontCopy);back.append(backCopy);strip.append(front,back);sheet.append(strip);strips.push(strip);
+    }
+    const shadow=element('div','print-turn-shadow');shadow.setAttribute('aria-hidden','true');
+    Object.assign(shadow.style,{top:spread.offsetTop+'px',height:rect.height+'px'});
+    surface.append(under,shadow,sheet);stage.classList.add('is-turning');
+    turn={sheet,under,shadow,strips,direction,target,width:width*bookScale,logicalWidth:width,stripWidth,progress:0};
+    paintTurn(0);
+  }
+  function paintTurn(progress) {
+    if(!turn)return;
+    turn.progress=progress;turn.sheet.dataset.progress=progress.toFixed(3);
+    const curve=pageCurve(progress,turn.logicalWidth,turn.strips.length);
+    for(const [i,point] of curve.entries()){
+      const x=turn.direction>0?point.x:turn.logicalWidth-point.x-turn.stripWidth;
+      turn.strips[i].style.transform=`translate3d(${x}px,0,${point.z}px) rotateY(${-turn.direction*point.angle}deg)`;
+      turn.strips[i].style.setProperty('--curl-shade',String(Math.sin(progress*Math.PI)*(.04+.44*(1-Math.abs(Math.cos(point.angle*Math.PI/180))))));
+    }
+    const fold=Math.max(...curve.map(point=>point.x)),shadowWidth=turn.logicalWidth*.22;
+    const x=turn.direction>0?fold:turn.logicalWidth-fold;
+    turn.shadow.style.left=(Number.parseFloat(turn.sheet.style.left)+x-shadowWidth/2)+'px';
+    turn.shadow.style.width=shadowWidth+'px';turn.shadow.style.opacity=String(Math.sin(progress*Math.PI)*.3);
   }
   function progressTurn(distance) {
-    if(!turn)return;
-    const progress=Math.min(.94,Math.max(0,distance/turn.width));
-    turn.sheet.style.transform=`rotateY(${-turn.direction*progress*180}deg)`;
-    turn.sheet.style.setProperty('--turn-shade',String(Math.sin(progress*Math.PI)*.25));
+    if(turn)paintTurn(Math.min(.94,Math.max(0,distance/turn.width)));
   }
   function settleTurn(commit) {
-    if (!turn) return;
-    const target=turn.target;
-    const duration=reducedMotion?.matches?0:260;
-    turn.sheet.style.transition=`transform ${duration}ms cubic-bezier(.2,.65,.25,1)`;
-    // Force the initial drag position to be painted before settling the sheet.
-    void turn.sheet.offsetWidth;
-    turn.sheet.style.transform=`rotateY(${commit?-turn.direction*180:0}deg)`;
-    turnTimer=view.setTimeout(()=>{cancelTurn();if(commit)navigate(target,ink,book.path);},duration);
+    if(!turn)return;
+    const current=turn,from=turn.progress,to=commit?1:0,start=view.performance.now(),duration=260;
+    const finish=()=>{if(turn!==current)return;const target=turn.target;cancelTurn();if(commit)navigate(target,ink,book.path);};
+    const animate=now=>{
+      if(turn!==current)return;
+      const t=Math.min(1,Math.max(0,(now-start)/duration)),eased=1-Math.pow(1-t,3);
+      paintTurn(from+(to-from)*eased);
+      if(t<1)turnFrame=view.requestAnimationFrame(animate);else finish();
+    };
+    turnTimer=view.setTimeout(finish,duration+30);
+    turnFrame=view.requestAnimationFrame(animate);
   }
   stage.addEventListener('dragstart',event=>event.preventDefault());
   stage.addEventListener('pointerdown',event=>{
@@ -329,7 +367,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     event.preventDefault();
     const direction=dx<0?1:-1;
     const target=destination(direction);
-    if(turn && turn.direction!==direction){turn.sheet.remove();turn.under.remove();turn=null;stage.classList.remove('is-turning');}
+    if(turn && turn.direction!==direction){turn.sheet.remove();turn.under.remove();turn.shadow.remove();turn=null;stage.classList.remove('is-turning');}
     if(target!==null){beginTurn(direction,target);progressTurn(Math.abs(dx));}
   });
   function finishGesture(event,cancelled=false){
@@ -368,7 +406,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
         const row=element('li');const link=element(entry.disabled?'div':'a','print-index-link');
         if(entry.disabled){link.classList.add('is-pending');link.setAttribute('aria-disabled','true');}
         else {link.href=pageHref ? pageHref(entry.page,ink,entry.path) : returnHash();link.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();go(entry.page,entry.path);};}
-        row.style.minHeight=entry.rowHeight+'px';const title=element('span','print-index-title',entry.title);title.append(element('small','',`${entry.rows.length} ${entry.rows.length===1?'pieza':'piezas'}`));
+        row.style.minHeight=entry.rowHeight+'px';const title=element('span','print-index-title',entry.title);title.append(element('small','',` ${entry.rows.length} ${entry.rows.length===1?'pieza':'piezas'}`));
         const leader=element('span','print-index-leader');leader.setAttribute('aria-hidden','true');link.append(title,leader,element('span','print-index-number',entry.disabled?'En preparación':entry.endPage>entry.page?`${entry.page}–${entry.endPage}`:String(entry.page)));row.append(link);list.append(row);
       }
       if(!model.entries.length) article.append(element('p','print-empty','No hay piezas para esta selección.'));

@@ -5,7 +5,7 @@ import {JSDOM} from 'jsdom';
 import * as search from '../js/catalog-search.js';
 import * as data from '../js/catalog-data.js';
 import {canPreviewCatalog} from '../js/catalog-preview.js';
-import {createPrintedCatalog,buildBook,spreadFor,swipeIntent,printCaption,dateGroup,fitBook,gridDimensions,dateRange,piecesPerPage,A4} from '../js/catalog-print.js';
+import {createPrintedCatalog,buildBook,spreadFor,swipeIntent,printCaption,dateGroup,fitBook,gridDimensions,dateRange,piecesPerPage,pageCurve,A4} from '../js/catalog-print.js';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const root=new URL('../',import.meta.url);
 const publicRows=[{code:'P000014',category:'Máquina de escribir',brand:'Underwood',model:'5',manufacture_date:'1916'},{code:'P000015',category:'Máquina de escribir',brand:'Olivetti',model:'Lettera',manufacture_date:'1960'}];
@@ -189,9 +189,12 @@ test('animated sheets survive implicit touch capture transfer and cancel when th
  printed.update(internalRows,{page:0,ink:'color'});
  const stage=host.querySelector('.print-stage'),spread=host.querySelector('.print-spread');spread.getBoundingClientRect=()=>({width:360,height:650});
  pointer(w,stage,'pointerdown',300);pointer(w,stage,'pointermove',170);
- assert.ok(host.querySelector('.print-turn-sheet'));assert.match(host.querySelector('.print-turn-sheet').style.transform,/rotateY/);
+ assert.ok(host.querySelector('.print-turn-sheet'));
+ const strips=[...host.querySelectorAll('.print-curl-strip')];assert.equal(strips.length,20);
+ assert.ok(new Set(strips.map(strip=>strip.style.transform.match(/rotateY\((.*?)deg/)[1])).size>1);
+ assert.equal(host.querySelector('.print-turn-sheet').style.transform,'');
  assert.equal(host.querySelector('.print-turn-sheet').getAttribute('aria-hidden'),'true');pointer(w,stage,'pointercancel',170);printed.clear();
- assert.equal(host.querySelector('.print-turn-sheet'),null);assert.equal(host.querySelector('.print-turn-underlay'),null);assert.equal(host.querySelector('.print-spread').textContent,'');assert.deepEqual(navigated,[]);
+ assert.equal(host.querySelector('.print-turn-sheet'),null);assert.equal(host.querySelector('.print-turn-underlay'),null);assert.equal(host.querySelector('.print-turn-shadow'),null);assert.equal(host.querySelector('.print-spread').textContent,'');assert.deepEqual(navigated,[]);
  printed.update(internalRows,{page:0,ink:'color'});
  const photo=host.querySelector('.print-cover-photo');
  // Touch pointers implicitly belong to the element pressed. Its capture-loss event bubbles
@@ -210,14 +213,14 @@ test('A4 sheets fit portrait and landscape viewports without cropping or changin
  }
  assert.equal(A4.width/A4.height,210/297);
 });
-test('large model groups use readable four-object sheets and index their full page range',()=>{
+test('large model groups use compact six-object sheets and index their full page range',()=>{
  for(const count of [1,4,12,39,100]){
   const rows=Array.from({length:count},(_,i)=>({...publicRows[0],code:'P'+String(i+1).padStart(6,'0')}));
   const book=buildBook(rows),sheets=book.pages.filter(page=>page.kind==='pieces');
-  assert.equal(sheets.length,Math.ceil(count/4));assert.equal(sheets.flatMap(p=>p.items).length,count);
+  assert.equal(sheets.length,Math.ceil(count/piecesPerPage));assert.equal(sheets.flatMap(p=>p.items).length,count);
   const entry=book.pages.flatMap(p=>p.entries||[]).find(e=>e.key==='5');
   assert.equal(entry.endPage-entry.page+1,sheets.length);
-  for(const sheet of sheets){const layout=gridDimensions(sheet.items.length);assert.ok(layout.columns*layout.rows>=sheet.items.length);assert.equal(layout.font,35);}
+  for(const sheet of sheets){const layout=gridDimensions(sheet.items.length);assert.ok(layout.columns*layout.rows>=sheet.items.length);assert.equal(layout.font,31);}
  }
 });
 test('the fullscreen reader adds ancestor tabs and restores the website on close and on logout',async()=>{
@@ -250,4 +253,28 @@ test('ancestor tabs and folios replace the lower page navigation without consumi
  assert.equal(doc.querySelector('.print-pager'),null);assert.equal(doc.querySelector('[aria-label="Ir a la página"]'),null);
  assert.ok(doc.querySelector('.print-bookmark[title="Índice general"]'));
  assert.equal(doc.querySelector('.print-folio a'),null);assert.match(doc.querySelector('.print-folio').textContent,/\d+ \/ \d+/);dom.window.close();
+});
+
+test('the paper curve preserves a flat start and finish and arches through the middle',()=>{
+ for(const width of [360,840]){
+  const start=pageCurve(0,width),end=pageCurve(1,width),middle=pageCurve(.5,width);
+  assert.ok(start.every((point,i)=>Math.abs(point.x-width*i/20)<1e-8&&Math.abs(point.z)<1e-8&&point.angle===0));
+  assert.ok(end.every((point,i)=>Math.abs(point.x+width*i/20)<1e-8&&Math.abs(point.z)<1e-8&&Math.abs(point.angle-180)<1e-8));
+  assert.ok(middle[10].z>width*.3);assert.ok(middle[0].angle<90&&middle[19].angle>90);
+  for(const p of [.1,.4,.8]){
+   const curve=pageCurve(p,width);
+   for(let i=1;i<curve.length;i++){
+    const edge=Math.hypot(curve[i].x-curve[i-1].x,curve[i].z-curve[i-1].z);
+    assert.ok(Math.abs(edge-width/20)<width*.0001);
+   }
+  }
+ }
+});
+test('compact index pagination fits more entries while preserving every destination and long labels',()=>{
+ const rows=Array.from({length:30},(_,i)=>({...publicRows[0],code:'P'+i,brand:'Marca '+i}));
+ const book=buildBook(rows),pages=book.pages.filter(p=>p.subtitle==='Índice de marcas');
+ assert.ok(pages[0].entries.length>=12);assert.equal(pages.flatMap(p=>p.entries).length,30);
+ assert.ok(pages.every(p=>p.entries.reduce((sum,e)=>sum+e.rowHeight+2,0)<=930));
+ const long=buildBook([{...publicRows[0],brand:'Marca '+('nombre largo '.repeat(8))}]);
+ assert.ok(long.pages.filter(p=>p.kind==='index').flatMap(p=>p.entries).some(e=>e.rowHeight>62));
 });
