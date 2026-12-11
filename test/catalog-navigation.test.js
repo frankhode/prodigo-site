@@ -128,7 +128,7 @@ test('model entries combine all specimen dates and keep unknown, approximate and
  assert.equal(entry.title,'Olivetti Lettera 32, ca. 1963–1980');assert.equal(entry.rows.length,4);
  assert.equal(book.resolvePage({material:'maquinas',brand:'olivetti',model:'lettera 32',year:'1963'}),entry.page);
  assert.equal(dateRange([{manufacture_date:'1938-39'},{manufacture_date:'1942?'}]),'1938–1942 ?');
- assert.equal(dateRange([{}]),'Sin fecha registrada');assert.equal(dateRange([{manufacture_date:'ca. 1930'}]),'ca. 1930');
+ assert.equal(dateRange([{}]),'');assert.equal(dateRange([{manufacture_date:'ca. 1930'}]),'ca. 1930');
  assert.equal(dateGroup('17/12/1935'),'1935');assert.equal(dateGroup('1935?'),'1935?');
 });
 test('Fran follows numbered indices to model and date ranges, then turns through the same complete book',async()=>{
@@ -322,4 +322,19 @@ test('photos arriving after preparation update the curved copies, and exit disco
  assert.equal(copies.length,20);assert.ok(copies.every(image=>image.src==='https://example.org/ready.jpg'));
  printed.clear();image.src='https://example.org/after-exit.jpg';await tick();
  assert.equal(host.querySelectorAll('img').length,0);assert.ok(copies.every(image=>image.src==='https://example.org/ready.jpg'));dom.window.close();
+});
+
+test('missing metadata is omitted from printed labels without dropping objects or inventing separators',()=>{
+ const rows=[
+  {code:'P000101',category:'Máquina de escribir',brand:'Adler',manufacture_date:'ca. 1938'},
+  {code:'P000102',category:'Máquina de escribir',brand:'Adler',model:'Tippa'},
+  {code:'P000103',category:'Máquina de escribir',model:'Lettera 32'},
+  {code:'P000104',category:'Máquina de escribir'},
+ ];
+ const book=buildBook(rows),labels=book.pages.flatMap(page=>[page.title,page.subtitle,...(page.entries||[]).map(entry=>entry.title)]).filter(Boolean);
+ assert.ok(labels.includes('Adler, ca. 1938'));assert.ok(labels.includes('Adler Tippa'));assert.ok(labels.includes('Lettera 32'));
+ assert.ok(labels.every(label=>!/(Sin (?:marca|modelo|fecha)|,\s*$|^ · )/i.test(label)));
+ assert.deepEqual(book.pages.flatMap(page=>page.items||[]).map(row=>row.code).sort(),rows.map(row=>row.code).sort());
+ assert.equal(dateGroup(null),'');assert.equal(dateRange([{manufacture_date:'  '}]),'');
+ assert.ok(book.pages.flatMap(page=>page.entries||[]).some(entry=>entry.title==='P000104'));
 });

@@ -31,7 +31,7 @@ const materialNames = {
 };
 export function dateGroup(value) {
   const text=String(value || '').trim();
-  if(!text)return 'Sin fecha registrada';
+  if(!text)return '';
   const circa=text.match(/^(?:c(?:a)?\.?|circa)\s*(\d{4})$/i);
   if(circa)return 'ca. '+circa[1];
   if(/^\d{4}-\d{2}-\d{2}$/.test(text))return text.slice(0,4);
@@ -41,33 +41,41 @@ export function dateGroup(value) {
 }
 function groupRows(rows, read, missing) {
   const groups=new Map();
-  for(const row of rows){const label=String(read(row)||'').trim()||missing;const key=normalize(label);
+  for(const row of rows){const label=String(read(row)||'').trim();const key=normalize(label||missing);
     if(!groups.has(key))groups.set(key,{key,title:label,rows:[]});groups.get(key).rows.push(row);
   }
-  return [...groups.values()].sort((a,b)=>collator.compare(a.title,b.title));
+  return [...groups.values()].sort((a,b)=>Number(!a.title)-Number(!b.title)||collator.compare(a.title,b.title));
 }
 // These are the dates of the catalogued specimens, not a model's production dates.
 export function dateRange(rows) {
-  const labels=[...new Set(rows.map(row=>dateGroup(row.manufacture_date)).filter(label=>label!=='Sin fecha registrada'))];
+  const labels=[...new Set(rows.map(row=>dateGroup(row.manufacture_date)).filter(Boolean))];
   const years=labels.flatMap(label=>{
     const full=[...label.matchAll(/\b(\d{4})\b/g)].map(match=>Number(match[1]));
     const short=label.match(/\b(\d{4})\s*[–-]\s*(\d{2})\b/);
     if(short){const start=Number(short[1]);let end=Math.floor(start/100)*100+Number(short[2]);if(end<start)end+=100;full.push(end);}
     return full;
   });
-  if(!years.length)return labels.join(' · ')||'Sin fecha registrada';
+  if(!years.length)return labels.join(' · ');
   if(labels.length===1)return labels[0];
   const first=Math.min(...years),last=Math.max(...years);
   const approximate=labels.some(label=>/^(?:ca?\.?|circa)\s*\d/i.test(label));
   return (approximate?'ca. ':'')+(first===last?String(first):`${first}–${last}`)+(labels.some(label=>label.includes('?'))?' ?':'');
 }
+function inventoryHeading(rows){
+  const codes=rows.map(row=>row.code).filter(Boolean).sort(collator.compare);
+  return codes.length>1?`${codes[0]}–${codes.at(-1)}`:codes[0]||'';
+}
+function modelHeading(brand,model,rows){
+  const name=[brand,model].map(value=>String(value||'').trim()).filter(Boolean).join(' ');
+  return [name,dateRange(rows)].filter(Boolean).join(', ')||inventoryHeading(rows);
+}
 export function buildBook(items) {
   const materials=new Map();
-  for(const item of items){const category=String(item.category||'Otros materiales').trim();
+  for(const item of items){const category=String(item.category||'').trim();
     const [key,title]=materialNames[normalize(category)] || [normalize(category),category];
     if(!materials.has(key))materials.set(key,{key,title,rows:[]});materials.get(key).rows.push(item);
   }
-  const chapters=[...materials.values()].sort((a,b)=>collator.compare(a.title,b.title));
+  const chapters=[...materials.values()].map(group=>({...group,title:group.title||inventoryHeading(group.rows)})).sort((a,b)=>collator.compare(a.title,b.title));
   const machines=materials.get('maquinas')?.rows || [];
   const pages=[{kind:'cover',trail:[]}];
   const general={title:'Índice general',label:'Índice general',page:1,path:{}};
@@ -89,7 +97,7 @@ export function buildBook(items) {
   addIndex('Índice general','Tipos de material',materialEntries,[general]);
   const brands=groupRows(machines,item=>item.brand,'Sin marca registrada');
   const machineIndex={title:'Máquinas de escribir',label:'Marcas',page:pages.length,path:{}};
-  const brandEntries=brands.map(group=>({...group,path:{}}));
+  const brandEntries=brands.map(group=>({...group,title:group.title||inventoryHeading(group.rows),path:{}}));
   if(machines.length)addIndex('Máquinas de escribir','Índice de marcas',brandEntries,[general,machineIndex]);
   const targets=new Map();
   targets.set('maquinas',machineIndex.page);
@@ -101,10 +109,11 @@ export function buildBook(items) {
         return year(a)-year(b)||collator.compare(a.code,b.code);
       });
     }
-    const modelEntries=models.map(model=>({...model,title:`${brand.title} ${model.title}, ${dateRange(model.rows)}`,path:{}}));
-    const brandIndex={title:brand.title,label:'Modelos',page:pages.length,path:{}};
+    const modelEntries=models.map(model=>({...model,title:modelHeading(brand.title,model.title,model.rows),path:{}}));
+    const brandTitle=brand.title||inventoryHeading(brand.rows);
+    const brandIndex={title:brandTitle,label:'Modelos',page:pages.length,path:{}};
     const trail=[general,machineIndex,brandIndex];
-    const brandPage=addIndex(brand.title,'Modelos y fechas de los ejemplares',modelEntries,trail);
+    const brandPage=addIndex(brandTitle,'Modelos y fechas de los ejemplares',modelEntries,trail);
     const sorted=models.flatMap(model=>model.rows);
     const objectPages=new Map();
     for(let offset=0;offset<sorted.length;){
@@ -113,8 +122,8 @@ export function buildBook(items) {
       const rows=sorted.slice(offset,offset+capacity),number=pages.length;offset+=rows.length;
       for(const row of rows)objectPages.set(row.code,number);
       const sameModel=rows.every(row=>normalize(row.model)===normalize(rows[0].model));
-      const title=sameModel?`${brand.title} ${String(rows[0].model||'Sin modelo registrado').trim()}`:brand.title;
-      pages.push({kind:'pieces',title,subtitle:`${dateRange(rows)} · Máquinas de escribir`,items:rows,trail,brand:brand.key});
+      const title=(sameModel?[brand.title,String(rows[0].model||'').trim()].filter(Boolean).join(' '):brand.title)||inventoryHeading(rows);
+      pages.push({kind:'pieces',title,subtitle:[dateRange(rows),'Máquinas de escribir'].filter(Boolean).join(' · '),items:rows,trail,brand:brand.key});
     }
     brandEntries[brandNumber].page=brandPage;brandEntries[brandNumber].endPage=pages.length-1;
     targets.set(`maquinas/${brand.key}`,brandPage);
