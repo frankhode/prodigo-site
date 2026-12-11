@@ -189,8 +189,9 @@ test('animated sheets survive implicit touch capture transfer and cancel when th
  printed.update(internalRows,{page:0,ink:'color'});
  const stage=host.querySelector('.print-stage'),spread=host.querySelector('.print-spread');spread.getBoundingClientRect=()=>({width:360,height:650});
  pointer(w,stage,'pointerdown',300);pointer(w,stage,'pointermove',170);
- assert.ok(host.querySelector('.print-turn-sheet'));
- const strips=[...host.querySelectorAll('.print-curl-strip')];assert.equal(strips.length,20);
+ await new Promise(resolve=>w.requestAnimationFrame(resolve));
+ assert.ok(host.querySelector('.print-turn-sheet:not(.print-turn-prepared)'));
+ const strips=[...host.querySelectorAll('.print-turn-sheet:not(.print-turn-prepared) .print-curl-strip')];assert.equal(strips.length,20);
  assert.ok(new Set(strips.map(strip=>strip.style.transform.match(/rotateY\((.*?)deg/)[1])).size>1);
  assert.equal(host.querySelector('.print-turn-sheet').style.transform,'');
  assert.equal(host.querySelector('.print-turn-sheet').getAttribute('aria-hidden'),'true');pointer(w,stage,'pointercancel',170);printed.clear();
@@ -277,4 +278,48 @@ test('compact index pagination fits more entries while preserving every destinat
  assert.ok(pages.every(p=>p.entries.reduce((sum,e)=>sum+e.rowHeight+2,0)<=930));
  const long=buildBook([{...publicRows[0],brand:'Marca '+('nombre largo '.repeat(8))}]);
  assert.ok(long.pages.filter(p=>p.kind==='index').flatMap(p=>p.entries).some(e=>e.rowHeight>62));
+});
+
+test('prepared turns follow small live finger movements without cloning pages and clear all idle work on exit',()=>{
+ const dom=windowFor('<div id="book"></div>','https://frankhode.github.io/prodigo-site/'),w=dom.window;
+ w.matchMedia=query=>({matches:query.includes('max-width'),addEventListener(){}});
+ let id=0,clones=0;const frames=new Map(),idle=new Map(),delays=[];
+ const timeout=w.setTimeout.bind(w);w.setTimeout=(callback,delay)=>{delays.push(delay);return timeout(callback,delay);};
+ w.requestAnimationFrame=callback=>{frames.set(++id,callback);return id;};w.cancelAnimationFrame=id=>frames.delete(id);
+ w.requestIdleCallback=callback=>{idle.set(++id,callback);return id;};w.cancelIdleCallback=id=>idle.delete(id);
+ const flushFrames=()=>{const callbacks=[...frames.values()];frames.clear();for(const callback of callbacks)callback(w.performance.now());};
+ const clone=w.Node.prototype.cloneNode;w.Node.prototype.cloneNode=function(deep){clones++;return clone.call(this,deep);};
+ const host=w.document.getElementById('book'),navigated=[];
+ const printed=createPrintedCatalog({host,showPhoto:(node,item)=>{node.textContent=item.code;},navigate:page=>navigated.push(page)});
+ printed.update(internalRows,{page:1,ink:'color'});
+ host.querySelector('.print-spread').getBoundingClientRect=()=>({width:360,height:650});flushFrames();
+ while(idle.size){const [key,callback]=idle.entries().next().value;idle.delete(key);callback();}
+ assert.equal(host.querySelectorAll('.print-turn-sheet.print-turn-prepared').length,2);
+ const before=clones,stage=host.querySelector('.print-stage'),link=host.querySelector('.print-index-link');
+ pointer(w,link,'pointerdown',300);pointer(w,stage,'pointermove',294);flushFrames();
+ const sheet=host.querySelector('.print-turn-sheet:not(.print-turn-prepared)');assert.ok(sheet);
+ const first=Number(sheet.dataset.progress);assert.ok(first>0);assert.deepEqual(navigated,[]);
+ pointer(w,stage,'pointermove',240);pointer(w,stage,'pointermove',200);flushFrames();
+ assert.ok(Number(sheet.dataset.progress)>first);assert.equal(clones,before);
+ assert.ok([...sheet.querySelectorAll('.print-curl-shade')].some(shade=>Number(shade.style.opacity)>0));
+ assert.ok([...sheet.querySelectorAll('.print-curl-strip')].every(strip=>strip.style.getPropertyValue('--curl-shade')===''));
+ pointer(w,stage,'pointerup',200);assert.ok(delays.at(-1)<=180);assert.deepEqual(navigated,[]);
+ printed.clear();assert.equal(host.querySelector('.print-turn-sheet'),null);assert.equal(host.querySelector('.print-turn-underlay'),null);
+ assert.equal(idle.size,0);assert.equal(frames.size,0);assert.deepEqual(navigated,[]);dom.window.close();
+});
+
+test('photos arriving after preparation update the curved copies, and exit disconnects those updates',async()=>{
+ const dom=windowFor('<div id="book"></div>','https://frankhode.github.io/prodigo-site/'),w=dom.window,queue=[];
+ w.matchMedia=query=>({matches:query.includes('max-width'),addEventListener(){}});
+ w.requestIdleCallback=callback=>{queue.push(callback);return queue.length;};w.cancelIdleCallback=()=>{};
+ const host=w.document.getElementById('book');
+ const printed=createPrintedCatalog({host,showPhoto:node=>node.append(w.document.createElement('img')),navigate:()=>{}});
+ printed.update(internalRows,{page:0,ink:'color'});await new Promise(resolve=>w.requestAnimationFrame(resolve));
+ while(queue.length)queue.shift()();
+ const image=host.querySelector('.print-spread:not(.print-turn-underlay) .print-photo img');
+ image.src='https://example.org/ready.jpg';await tick();
+ const copies=[...host.querySelectorAll('.print-turn-prepared .print-turn-front .print-photo img')];
+ assert.equal(copies.length,20);assert.ok(copies.every(image=>image.src==='https://example.org/ready.jpg'));
+ printed.clear();image.src='https://example.org/after-exit.jpg';await tick();
+ assert.equal(host.querySelectorAll('img').length,0);assert.ok(copies.every(image=>image.src==='https://example.org/ready.jpg'));dom.window.close();
 });

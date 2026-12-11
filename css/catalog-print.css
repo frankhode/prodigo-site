@@ -55,8 +55,8 @@ html.catalog-reader-open,html.catalog-reader-open body{overflow:hidden;overscrol
 .print-curl-strip{position:absolute;left:0;top:0;height:100%;transform-style:preserve-3d;will-change:transform}
 .print-turn-face{position:absolute;inset:0;backface-visibility:hidden;overflow:hidden;contain:paint}
 .print-turn-face>.print-leaf{position:absolute;top:0;height:var(--page-height,1188px);min-height:var(--page-height,1188px)}
-.print-turn-face:after{content:"";position:absolute;inset:0;pointer-events:none;background:#342c22;opacity:var(--curl-shade,0)}
-.print-turn-back{transform:rotateY(180deg);background:var(--print-paper)}.print-turn-back:after{background:#fff;opacity:calc(var(--curl-shade,0) * .45)}.is-turning{user-select:none;cursor:grabbing}
+.print-turn-prepared{opacity:0}.print-curl-shade{position:absolute;inset:0;pointer-events:none;background:#342c22;opacity:0;will-change:opacity}
+.print-turn-back{transform:rotateY(180deg);background:var(--print-paper)}.print-turn-back>.print-curl-shade{background:#fff}.is-turning{user-select:none;cursor:grabbing}
 @media(max-width:600px){
  .print-controls{min-height:46px;padding:4px 8px;gap:6px}.print-reader-brand{font-size:21px}.print-reader-brand small{font-size:8px;letter-spacing:1px}.print-ink{font-size:0;gap:0}.print-ink select{width:108px;max-width:108px;font-size:11px;height:32px;padding:4px 18px 4px 5px}
  .print-close{padding:6px 8px;font-size:11px!important;min-height:32px}.print-fullscreen{min-height:32px;padding:1px 6px}

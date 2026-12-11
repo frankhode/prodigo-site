@@ -173,6 +173,8 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
   const reducedMotion = view.matchMedia?.('(prefers-reduced-motion: reduce)');
   let gesture = null, turn = null, turnTimer = null, turnFrame = null, suppressClickUntil = 0;
   let bookScale=1, pageHeight=A4.height, resizeJob=null, restoreFocus=null;
+  let preparation=null, dragFrame=null, dragProgress=0;
+  const prepared=new Map();
   const inertSiblings=new Map();
   const single = () => (media?.matches ?? true) || view.innerWidth/view.innerHeight<1.25;
   const shownPages = () => spreadFor(page,book.pages.length,single(),book.root);
@@ -214,7 +216,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     active=true;view.requestAnimationFrame?.(()=>{if(active)close.focus({preventScroll:true});});
   }
   function clear(){
-    cancelTurn();active=false;stamp='';book=buildBook([]);spread.replaceChildren();tabs.replaceChildren();status.textContent='';
+    cancelTurn();clearPrepared();active=false;stamp='';book=buildBook([]);spread.replaceChildren();tabs.replaceChildren();status.textContent='';
     if(resizeJob!==null)view.cancelAnimationFrame?.(resizeJob);resizeJob=null;
     document.documentElement.classList.remove('catalog-reader-open');host.hidden=true;host.removeAttribute('role');host.removeAttribute('aria-modal');
     for(const [sibling,inert] of inertSiblings)sibling.inert=inert;inertSiblings.clear();
@@ -225,7 +227,9 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     if(!active)return;
     const leaves=shownPages().length;
     const availableWidth=stage.clientWidth||view.innerWidth-16,availableHeight=stage.clientHeight||view.innerHeight-100;
-    const size=fitBook(availableWidth-8,availableHeight-8,leaves,media?.matches??true);bookScale=size.scale;pageHeight=size.pageHeight;
+    const size=fitBook(availableWidth-8,availableHeight-8,leaves,media?.matches??true);
+    if(Math.abs(pageHeight-size.pageHeight)>.01||Math.abs(bookScale-size.scale)>.0001){clearPrepared();if(turn)cancelTurn();}
+    bookScale=size.scale;pageHeight=size.pageHeight;
     host.dataset.format=size.adaptive?'movil':'a4';formatLabel.textContent=size.adaptive?'Catálogo':'Catálogo · A4';
     surface.style.setProperty('--page-height',size.pageHeight+'px');
     for(const grid of surface.querySelectorAll('.print-machine-grid'))applyGridLayout(grid,Number(grid.dataset.count));
@@ -237,7 +241,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     const layout=gridDimensions(count,pageHeight);
     grid.style.setProperty('--grid-columns',String(layout.columns));grid.style.setProperty('--grid-rows',String(layout.rows));grid.style.setProperty('--caption-size',layout.font+'px');
   }
-  function scheduleFit(){if(!active)return;if(resizeJob!==null)view.cancelAnimationFrame?.(resizeJob);resizeJob=view.requestAnimationFrame?.(()=>{resizeJob=null;fit();})??null;}
+  function scheduleFit(){if(!active)return;if(resizeJob!==null)view.cancelAnimationFrame?.(resizeJob);resizeJob=view.requestAnimationFrame?.(()=>{resizeJob=null;fit();schedulePreparation();})??null;}
   function drawTabs(){
     const list=[{title:'Tapa',label:'Tapa',page:0,path:{}},...book.pages[page].trail];
     tabs.replaceChildren(...list.map((entry,i)=>{
@@ -274,13 +278,42 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     if (turnTimer!==null) view.clearTimeout(turnTimer);
     turnTimer=null;
     if(turnFrame!==null)view.cancelAnimationFrame?.(turnFrame);turnFrame=null;
+    if(dragFrame!==null)view.cancelAnimationFrame?.(dragFrame);dragFrame=null;
     const current=gesture;gesture=null;
     if (current?.captured && stage.hasPointerCapture?.(current.id)) stage.releasePointerCapture(current.id);
-    turn?.sheet.remove(); turn?.under.remove(); turn?.shadow.remove(); turn=null;
+    if(turn)removeScene(turn);turn=null;
     stage.classList.remove('is-turning');
   }
+  function removeScene(scene){
+    scene.observers.forEach(observer=>observer.disconnect());
+    scene.sheet.remove();scene.under.remove();scene.shadow.remove();
+  }
+  function clearPrepared(){
+    if(preparation!==null){
+      if(view.requestIdleCallback)view.cancelIdleCallback(preparation);else view.clearTimeout(preparation);
+      preparation=null;
+    }
+    for(const scene of prepared.values())removeScene(scene);prepared.clear();
+  }
+  function schedulePreparation(){
+    if(!active||reducedMotion?.matches||preparation!==null||turn||gesture)return;
+    const direction=[1,-1].find(direction=>destination(direction)!==null&&!prepared.has(direction));
+    if(direction===undefined)return;
+    const prepare=()=>{
+      preparation=null;if(!active||turn||gesture)return;
+      const target=destination(direction);
+      if(target!==null&&!prepared.has(direction))prepared.set(direction,createScene(direction,target));
+      schedulePreparation();
+    };
+    preparation=view.requestIdleCallback?view.requestIdleCallback(prepare,{timeout:350}):view.setTimeout(prepare,32);
+  }
   function beginTurn(direction,target) {
-    if (turn || reducedMotion?.matches) return;
+    if(turn||reducedMotion?.matches)return;
+    turn=prepared.get(direction)||createScene(direction,target);prepared.delete(direction);
+    turn.sheet.classList.remove('print-turn-prepared');turn.under.classList.remove('print-turn-prepared');
+    stage.classList.add('is-turning');paintTurn(0);
+  }
+  function createScene(direction,target) {
     const current=shownPages();
     const measured=spread.getBoundingClientRect();
     const rect={width:spread.offsetWidth||measured.width,height:spread.offsetHeight||measured.height};
@@ -301,9 +334,10 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     if(current.length===2 && nextPages.length===2){
       const fixed=direction>0?0:1;
       under.replaceChild(spread.children[fixed].cloneNode(true),under.children[fixed]);
+      if(!under.contains(backPage)){const source=element('div');source.hidden=true;source.append(backPage);under.append(source);}
     }
     // Narrow clipped strips follow one continuous arc; front and reverse share each tangent.
-    const strips=[],segments=20,stripWidth=width/segments;
+    const strips=[],frontCopies=[],backCopies=[],segments=20,stripWidth=width/segments;
     for(let i=0;i<segments;i++){
       const strip=element('div','print-curl-strip');
       strip.style.width=(stripWidth+.7)+'px';strip.style.transformOrigin=direction>0?'left center':'right center';
@@ -311,13 +345,24 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
       const source=direction>0?i*stripWidth:width-(i+1)*stripWidth;
       const frontCopy=frontPage.cloneNode(true),backCopy=backPage.cloneNode(true);
       frontCopy.style.left=-source+'px';backCopy.style.left=-(width-source-stripWidth)+'px';
-      front.append(frontCopy);back.append(backCopy);strip.append(front,back);sheet.append(strip);strips.push(strip);
+      const frontShade=element('div','print-curl-shade'),backShade=element('div','print-curl-shade');
+      front.append(frontCopy,frontShade);back.append(backCopy,backShade);strip.append(front,back);sheet.append(strip);
+      strips.push({node:strip,frontShade,backShade});frontCopies.push(frontCopy);backCopies.push(backCopy);
     }
     const shadow=element('div','print-turn-shadow');shadow.setAttribute('aria-hidden','true');
-    Object.assign(shadow.style,{top:spread.offsetTop+'px',height:rect.height+'px'});
-    surface.append(under,shadow,sheet);stage.classList.add('is-turning');
-    turn={sheet,under,shadow,strips,direction,target,width:width*bookScale,logicalWidth:width,stripWidth,progress:0};
-    paintTurn(0);
+    Object.assign(shadow.style,{left:'0px',top:spread.offsetTop+'px',height:rect.height+'px',width:width*.22+'px'});
+    sheet.classList.add('print-turn-prepared');under.classList.add('print-turn-prepared');
+    surface.append(under,shadow,sheet);
+    // Private photo URLs can arrive asynchronously. Keep prepared surfaces in sync without
+    // rebuilding them when the pointer moves; disconnect everything on navigation/logout.
+    const observers=[];
+    if(view.MutationObserver)for(const [source,copies]of [[frontPage,frontCopies],[backPage,backCopies]]){
+      const sync=()=>{const photos=[...source.querySelectorAll('.print-photo')];for(const copy of copies){
+        [...copy.querySelectorAll('.print-photo')].forEach((photo,i)=>{if(photos[i])photo.replaceChildren(...[...photos[i].childNodes].map(node=>node.cloneNode(true)));});
+      }};
+      const observer=new view.MutationObserver(sync);observer.observe(source,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});observers.push(observer);
+    }
+    return {sheet,under,shadow,strips,observers,direction,target,width:width*bookScale,logicalWidth:width,stripWidth,progress:0};
   }
   function paintTurn(progress) {
     if(!turn)return;
@@ -325,21 +370,25 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     const curve=pageCurve(progress,turn.logicalWidth,turn.strips.length);
     for(const [i,point] of curve.entries()){
       const x=turn.direction>0?point.x:turn.logicalWidth-point.x-turn.stripWidth;
-      turn.strips[i].style.transform=`translate3d(${x}px,0,${point.z}px) rotateY(${-turn.direction*point.angle}deg)`;
-      turn.strips[i].style.setProperty('--curl-shade',String(Math.sin(progress*Math.PI)*(.04+.44*(1-Math.abs(Math.cos(point.angle*Math.PI/180))))));
+      turn.strips[i].node.style.transform=`translate3d(${x}px,0,${point.z}px) rotateY(${-turn.direction*point.angle}deg)`;
+      const shade=Math.sin(progress*Math.PI)*(.04+.44*(1-Math.abs(Math.cos(point.angle*Math.PI/180))));
+      turn.strips[i].frontShade.style.opacity=String(shade);turn.strips[i].backShade.style.opacity=String(shade*.45);
     }
     const fold=Math.max(...curve.map(point=>point.x)),shadowWidth=turn.logicalWidth*.22;
     const x=turn.direction>0?fold:turn.logicalWidth-fold;
-    turn.shadow.style.left=(Number.parseFloat(turn.sheet.style.left)+x-shadowWidth/2)+'px';
-    turn.shadow.style.width=shadowWidth+'px';turn.shadow.style.opacity=String(Math.sin(progress*Math.PI)*.3);
+    turn.shadow.style.transform=`translateX(${Number.parseFloat(turn.sheet.style.left)+x-shadowWidth/2}px)`;
+    turn.shadow.style.opacity=String(Math.sin(progress*Math.PI)*.3);
   }
   function progressTurn(distance) {
-    if(turn)paintTurn(Math.min(.94,Math.max(0,distance/turn.width)));
+    if(!turn)return;
+    dragProgress=Math.min(.94,Math.max(0,distance/turn.width));
+    if(dragFrame===null)dragFrame=view.requestAnimationFrame(()=>{dragFrame=null;if(turn)paintTurn(dragProgress);});
   }
   function settleTurn(commit) {
     if(!turn)return;
-    const current=turn,from=turn.progress,to=commit?1:0,start=view.performance.now(),duration=260;
-    const finish=()=>{if(turn!==current)return;const target=turn.target;cancelTurn();if(commit)navigate(target,ink,book.path);};
+    if(dragFrame!==null){view.cancelAnimationFrame(dragFrame);dragFrame=null;paintTurn(dragProgress);}
+    const current=turn,from=turn.progress,to=commit?1:0,start=view.performance.now(),duration=Math.max(60,Math.round(150*Math.abs(to-from)));
+    const finish=()=>{if(turn!==current)return;const target=turn.target;cancelTurn();if(commit)navigate(target,ink,book.path);else schedulePreparation();};
     const animate=now=>{
       if(turn!==current)return;
       const t=Math.min(1,Math.max(0,(now-start)/duration)),eased=1-Math.pow(1-t,3);
@@ -359,27 +408,31 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     if(!gesture || gesture.id!==event.pointerId)return;
     const dx=event.clientX-gesture.x,dy=event.clientY-gesture.y;
     if(!gesture.locked){
-      if(Math.abs(dy)>12&&Math.abs(dy)>Math.abs(dx)){gesture=null;return;}
-      if(Math.abs(dx)<12||Math.abs(dx)<Math.abs(dy)*1.3)return;
+      if(Math.abs(dy)>12&&Math.abs(dy)>Math.abs(dx)){gesture=null;schedulePreparation();return;}
+      if(Math.abs(dx)<4||Math.abs(dx)<Math.abs(dy)*1.3)return;
       gesture.locked=true;
       stage.setPointerCapture?.(event.pointerId);gesture.captured=true;
     }
     event.preventDefault();
     const direction=dx<0?1:-1;
     const target=destination(direction);
-    if(turn && turn.direction!==direction){turn.sheet.remove();turn.under.remove();turn.shadow.remove();turn=null;stage.classList.remove('is-turning');}
+    if(turn&&turn.direction!==direction){
+      if(dragFrame!==null)view.cancelAnimationFrame(dragFrame);dragFrame=null;
+      removeScene(turn);turn=null;stage.classList.remove('is-turning');
+    }
     if(target!==null){beginTurn(direction,target);progressTurn(Math.abs(dx));}
   });
   function finishGesture(event,cancelled=false){
     if(!gesture||event.pointerId!==gesture.id)return;
     const current=gesture;gesture=null;
     if(current.captured&&stage.hasPointerCapture?.(event.pointerId))stage.releasePointerCapture(event.pointerId);
-    if(!current.locked)return;
+    if(!current.locked){schedulePreparation();return;}
     suppressClickUntil=Date.now()+500;
     const intent=cancelled?0:swipeIntent(event.clientX-current.x,event.clientY-current.y,spread.getBoundingClientRect().width,Date.now()-current.started);
     if(turn)settleTurn(intent===turn.direction);
     else if(intent&&!cancelled&&destination(intent)!==null)go(destination(intent));
     else cancelTurn();
+    if(!turn)schedulePreparation();
   }
   stage.addEventListener('pointerup',event=>finishGesture(event));
   stage.addEventListener('pointercancel',event=>finishGesture(event,true));
@@ -435,7 +488,7 @@ export function createPrintedCatalog({host, showPhoto, navigate, returnHash=()=>
     foot.append(element('span','','Pródigo'),element('span','',`${number} / ${book.pages.length-1}`));article.append(foot);return article;
   }
   function draw() {
-    cancelTurn();
+    cancelTurn();clearPrepared();
     const shown=shownPages();fit();
     host.dataset.ink=ink;spread.classList.toggle('is-cover',book.root&&shown[0]===0);spread.classList.toggle('is-single',shown.length===1);
     spread.replaceChildren(...shown.map(leaf));
