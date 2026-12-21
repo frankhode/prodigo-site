@@ -79,7 +79,7 @@
     {
       "id": "store",
       "type": "store",
-      "visible": true,
+      "visible": false,
       "eyebrow": "Pródigo · Tienda",
       "title": "Objetos para seguir descubriendo.",
       "text": "Una selección vinculada a las colecciones del museo.",
