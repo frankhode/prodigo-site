@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "intro": {
+    "eyebrow": "El patrimonio",
+    "title": "Colecciones",
+    "text": "Máquinas de escribir, fotografías y documentos reunidos por Pródigo. Elegí una colección para recorrerla o explorá el acervo completo."
+  },
+  "collections": [
+    {
+      "id": "maquinas",
+      "name": "Máquinas de escribir",
+      "categories": ["Máquina de escribir"],
+      "summary": "Tecnología, diseño e historias de la escritura.",
+      "text": [
+        "Máquinas de escribir fabricadas entre fines del siglo XIX y fines del siglo XX: modelos de oficina, portátiles y ejemplares poco frecuentes de distintos países.",
+        "Cada pieza conserva rastros de su uso y de su época. Las fichas registran marca, modelo, fecha y numeración, y permiten recorrer el acervo por fabricante."
+      ],
+      "cover": "P000014",
+      "featured": ["P000014", "P000002", "P000619", "P000194", "P000329", "P000238", "P000396", "P000133"],
+      "quickField": "brand",
+      "quickLabel": "Por marca",
+      "labels": {}
+    },
+    {
+      "id": "fotografia",
+      "name": "Fotografía",
+      "categories": ["Fotografía"],
+      "summary": "Retratos y estudios fotográficos de otras épocas.",
+      "text": [
+        "Fotografías realizadas entre fines del siglo XIX y mediados del siglo XX, en su mayoría retratos de estudio.",
+        "Gran parte del conjunto proviene de los estudios de Florencio Bixio, Bixio & Castiglioni y E. Bixio. Las fichas permiten recorrerlo por autor y por fecha."
+      ],
+      "cover": "P001085",
+      "featured": ["P001085", "P001078", "P001057", "P001221", "P001231", "P001311"],
+      "quickField": "brand",
+      "quickLabel": "Por autor",
+      "labels": {"brand": "Autor"}
+    },
+    {
+      "id": "documentos",
+      "name": "Documentos y publicidad",
+      "categories": ["Publicidad", "Libro", "Manual", "Postal", "Revista o publicación periódica", "Documento histórico", "Otro material documental", "Graficas"],
+      "summary": "Publicidad, manuales, libros y papeles que acompañaron a los objetos.",
+      "text": [
+        "Avisos, manuales de instrucciones, libros, postales y otros documentos que muestran cómo se fabricaban, vendían y usaban los objetos de la colección."
+      ],
+      "cover": "E000030",
+      "featured": ["E000030", "P001213", "P001427", "P001430", "P001532", "P000587"],
+      "quickField": "category",
+      "quickLabel": "Por tipo",
+      "labels": {}
+    }
+  ]
+}

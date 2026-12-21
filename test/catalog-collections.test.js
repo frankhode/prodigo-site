@@ -1,0 +1,23 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {parseCollections,inCollection,countByCollection,quickLinks,featuredItems,parseBrowseRoute,browseHash} from '../js/catalog-collections.js';
+
+const rows=[{code:'P1',category:'Máquina de escribir',brand:'Olivetti'},{code:'P2',category:' máquina de ESCRIBIR ',brand:'Olivetti'},{code:'P3',category:'Máquina de escribir',brand:'Royal'},{code:'F1',category:'Fotografía',brand:'Florencio Bixio'},{code:'D1',category:'Graficas',brand:''},{code:'X1',category:'Calculadora',brand:''}];
+test('the shipped config parses into three collections in order',async()=>{const {intro,collections}=parseCollections(JSON.parse(await readFile(new URL('../data/colecciones.json',import.meta.url),'utf8')));assert.equal(intro.title,'Colecciones');assert.deepEqual(collections.map(c=>c.id),['maquinas','fotografia','documentos']);assert.equal(collections[1].labels.brand,'Autor');});
+test('invalid or duplicate collections are dropped',()=>{const {collections}=parseCollections({intro:{},collections:[{id:'ok',name:'Ok',categories:['A']},{id:'Bad Id',name:'x',categories:['A']},{id:'ok',name:'Dup',categories:['B']},{id:'empty',name:'E',categories:[]},null]});assert.deepEqual(collections.map(c=>c.id),['ok']);assert.deepEqual(collections[0].featured,[]);assert.equal(collections[0].quickField,'category');});
+test('parseCollections tolerates garbage',()=>{assert.deepEqual(parseCollections(null).collections,[]);assert.deepEqual(parseCollections({collections:'x'}).collections,[]);});
+test('membership ignores case, accents and spaces',()=>{const [m]=parseCollections({collections:[{id:'maquinas',name:'M',categories:['Máquina de escribir']}]}).collections;assert.deepEqual(rows.filter(r=>inCollection(r,m)).map(r=>r.code),['P1','P2','P3']);assert.equal(inCollection(rows[5],null),true);});
+test('counts, quick links and featured pieces come from the loaded items',()=>{const {collections}=parseCollections({collections:[{id:'maquinas',name:'M',categories:['Máquina de escribir'],quickField:'brand'},{id:'documentos',name:'D',categories:['Graficas','Libro']}]});assert.deepEqual([...countByCollection(rows,collections)],[['maquinas',3],['documentos',1]]);assert.deepEqual(quickLinks(rows,collections[0]),[{value:'Olivetti',count:2},{value:'Royal',count:1}]);assert.deepEqual(quickLinks(rows,collections[0],1),[{value:'Olivetti',count:2}]);assert.deepEqual(featuredItems(rows,['P3','NOPE','P1']).map(r=>r.code),['P3','P1']);});
+test('routes: landing, collection, full grid, filters, legacy tipo, print, unknown',()=>{const {collections}=parseCollections({collections:[{id:'maquinas',name:'M',categories:['Máquina de escribir']}]});const r=h=>{const x=parseBrowseRoute(h,collections);return [x.view,x.collection?.id??null,x.selection];};
+ assert.deepEqual(r('#colecciones'),['landing',null,{}]);
+ assert.deepEqual(r('#colecciones?coleccion=maquinas'),['grid','maquinas',{}]);
+ assert.deepEqual(r('#colecciones?coleccion=maquinas&brand=Olivetti'),['grid','maquinas',{brand:'Olivetti'}]);
+ assert.deepEqual(r('#colecciones?ver=todo'),['grid',null,{}]);
+ assert.deepEqual(r('#colecciones?brand=Underwood'),['grid',null,{brand:'Underwood'}]);
+ assert.deepEqual(r('#colecciones?tipo=M%C3%A1quinas+de+escribir'),['grid','maquinas',{}]);
+ assert.deepEqual(r('#colecciones?tipo=Arte'),['grid',null,{category:'Arte'}]);
+ assert.deepEqual(r('#colecciones?vista=impreso&pagina=0'),['grid',null,{}]);
+ assert.deepEqual(r('#colecciones?coleccion=nada'),['landing',null,{}]);
+ assert.deepEqual(parseBrowseRoute('#colecciones',[]).view,'grid');});
+test('browseHash keeps the visitor where they are',()=>{assert.equal(browseHash({},'maquinas'),'#colecciones?coleccion=maquinas');assert.equal(browseHash({brand:'Olivetti & Cía.'},'maquinas'),'#colecciones?coleccion=maquinas&brand=Olivetti+%26+C%C3%ADa.');assert.equal(browseHash({},null),'#colecciones?ver=todo');assert.equal(browseHash({brand:'Royal'},null),'#colecciones?brand=Royal');});
