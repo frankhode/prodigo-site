@@ -1,0 +1,30 @@
+.collections-intro{max-width:760px;margin:0 0 40px}
+.collections-intro h1,.collection-header h1,#collection-header h1{font:400 clamp(43px,6vw,79px)/1.14 'Libre Baskerville',Georgia,serif;letter-spacing:-2.5px;margin:14px 0 20px}
+.collections-intro p{margin:0;color:#59534d;font-size:18px;line-height:1.7}
+.collections-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.collection-card{display:block;background:var(--white,#fff);border:1px solid var(--line,#d8d3cb);color:var(--ink,#272421);transition:border-color .2s,transform .2s}
+.collection-card:hover,.collection-card:focus-visible{border-color:var(--red,#9b352a);transform:translateY(-3px)}
+.collection-card-image{display:block;aspect-ratio:4/3;overflow:hidden;background:#eeeae4}
+.collection-card-image img{width:100%;height:100%;object-fit:cover}
+.collection-card h2{font:400 24px/1.3 'Libre Baskerville',Georgia,serif;margin:22px 20px 6px}
+.collection-card:hover h2,.collection-card:focus-visible h2{color:var(--red,#9b352a)}
+.collection-card p{margin:0 20px;color:var(--muted,#6b665f);font-size:14px;line-height:1.6}
+.collection-card .collection-count{margin-bottom:8px;font-size:12px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:var(--red,#9b352a)}
+.collection-card .arrow{margin:14px 20px 24px;font-size:13px;font-weight:700}
+.collection-all{display:inline-block;margin-top:34px;padding-bottom:6px;border-bottom:1px solid;font-size:13px;font-weight:700}
+.collection-all:hover{color:var(--red,#9b352a)}
+.collection-back{display:inline-flex;align-items:center;min-height:44px;font-size:13px;font-weight:700;color:var(--muted,#6b665f)}
+.collection-back:hover{color:var(--red,#9b352a)}
+.collection-text{max-width:760px}
+.collection-text p{margin:0 0 16px;color:#59534d;font-size:18px;line-height:1.8}
+.collection-quick{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:26px 0}
+.collection-quick>span{margin-right:6px;font-size:11px;font-weight:700;letter-spacing:2.4px;text-transform:uppercase;color:var(--red,#9b352a)}
+.collection-quick a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border:1px solid var(--line,#d8d3cb);background:transparent;font-size:13px}
+.collection-quick a span{color:var(--muted,#6b665f);font-size:12px}
+.collection-quick a:hover,.collection-quick a:focus-visible{border-color:var(--red,#9b352a);color:var(--red,#9b352a)}
+.collection-featured{margin:34px 0 40px}
+.collection-featured h2{font:400 26px 'Libre Baskerville',Georgia,serif;margin:0 0 16px}
+.collection-featured-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.collection-featured-row .catalog-thumbnail{max-width:220px}
+@media(max-width:950px){.collections-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.collections-grid{grid-template-columns:1fr}.collection-featured-row{grid-template-columns:repeat(2,1fr)}.collection-featured-row .catalog-thumbnail{max-width:none}}
