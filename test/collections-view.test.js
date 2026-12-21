@@ -33,7 +33,7 @@ test('landing without data still shows the cards, without counts',()=>{
  assert.equal(host.querySelectorAll('a.collection-card').length,2);
  assert.doesNotMatch(host.textContent,/piezas/);
 });
-test('a card whose cover image fails keeps its text',()=>{
+test('a card whose cover image fails loses the whole frame and keeps its text',()=>{
  const {document,host}=setup();
  document.body.append(host);
  renderLanding(host,{intro,collections,counts:null,total:null,photoUrl:c=>c});
@@ -41,7 +41,16 @@ test('a card whose cover image fails keeps its text',()=>{
  const img=card.querySelector('img');
  img.dispatchEvent(new document.defaultView.Event('error'));
  assert.equal(img.isConnected,false);
+ assert.equal(card.querySelector('.collection-card-image'),null);
  assert.equal(card.querySelector('h2').textContent,'Máquinas de escribir');
+});
+test('a card whose cover is not a loaded piece renders without a frame',()=>{
+ const {host}=setup();
+ renderLanding(host,{intro,collections,counts:null,total:null,photoUrl:c=>c,hasPiece:c=>c!=='P000014'});
+ const [maq,foto]=host.querySelectorAll('a.collection-card');
+ assert.equal(maq.querySelector('.collection-card-image'),null);
+ assert.equal(maq.querySelector('h2').textContent,'Máquinas de escribir');
+ assert.ok(foto.querySelector('.collection-card-image img'));
 });
 test('collection header has back link, title, count, paragraphs, quick links and featured cards',()=>{
  const {document,host}=setup();
@@ -67,4 +76,12 @@ test('a single piece is singular',()=>{
  const {host}=setup();
  renderCollectionHeader(host,{collection:maquinas,count:1,quick:[],quickHref:String,featured:[],card:()=>null});
  assert.match(host.textContent,/1 pieza(?!s)/);
+});
+test('quick links show a capitalized label and keep the raw value in the link',()=>{
+ const {host}=setup();const calls=[];
+ renderCollectionHeader(host,{collection:maquinas,count:29,quick:[{value:'seidel & naumann',count:29}],quickHref:v=>{calls.push(v);return '#q='+encodeURIComponent(v);},featured:[],card:()=>null});
+ const a=host.querySelector('.collection-quick a');
+ assert.match(a.textContent,/^Seidel & Naumann/);
+ assert.deepEqual(calls,['seidel & naumann']);
+ assert.equal(a.getAttribute('href'),'#q='+encodeURIComponent('seidel & naumann'));
 });

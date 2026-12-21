@@ -19,7 +19,7 @@ function windowFor(html,url) {
  return dom;
 }
 const realConfig=JSON.parse(await readFile(new URL('data/colecciones.json',root),'utf8'));
-async function grid(hash,authorized=false,single=true,{rows=publicRows,config=realConfig,internal=internalRows,catalogStatus=0}={}) {
+async function grid(hash,authorized=false,single=true,{rows=publicRows,config=realConfig,internal=internalRows,catalogStatus=0,configHold=null}={}) {
  const dom=windowFor(await readFile(new URL('index.html',root),'utf8'),'https://frankhode.github.io/prodigo-site/'+hash);const w=dom.window;const calls=[];
  w.matchMedia=query=>({matches:query.includes('prefers-reduced-motion')?true:single,addEventListener(){}});
  const account=authorized==='fran'?'17870e18-1350-4a2f-977d-eefb9f483261':'one';
@@ -27,7 +27,7 @@ async function grid(hash,authorized=false,single=true,{rows=publicRows,config=re
  const api={authorize:async()=>session.resume(),searchIndex:async()=>{calls.push('internal');return internal;},inventoryPhoto:async()=>{throw Error('No photo');}};
  const source=(await readFile(new URL('js/museum-catalog.js',root),'utf8')).replace(/^import .*;\n/gm,'');
  const deps={...search,...collectionsLogic,...collectionsView,canPreviewCatalog,loadPrintedCatalog:async()=>{calls.push('print-module');return {createPrintedCatalog};},memberClient:()=>api};
- new Function(...Object.keys(deps),'document','window','globalThis','location','Option','fetch',source)(...Object.values(deps),w.document,w,w,w.location,w.Option,async url=>String(url).includes('colecciones.json')?(config?Response.json(config):new Response('',{status:500})):catalogStatus?new Response('',{status:catalogStatus}):Response.json({items:rows,next:null}));
+ new Function(...Object.keys(deps),'document','window','globalThis','location','Option','fetch',source)(...Object.values(deps),w.document,w,w,w.location,w.Option,async url=>String(url).includes('colecciones.json')?(await configHold,config?Response.json(config):new Response('',{status:500})):catalogStatus?new Response('',{status:catalogStatus}):Response.json({items:rows,next:null}));
  for(let i=0;i<10;i++)await tick();return {dom,w,doc:w.document,calls};
 }
 test('facet URLs preserve punctuation and accents, use exact field matches and accept old category links',()=>{
@@ -372,3 +372,18 @@ test('when the catalog fails, leaving the landing shows the grid error and Reint
  }
 });
 test('the old photography page sends visitors to the Fotografía collection',async()=>{const html=await readFile(new URL('colecciones/fotografia.html',root),'utf8');const dom=windowFor(html,'https://frankhode.github.io/prodigo-site/colecciones/fotografia.html');const doc=dom.window.document;assert.match(doc.querySelector('meta[http-equiv="refresh"]').content,/^0;\s*url=\.\.\/#colecciones\?coleccion=fotografia$/);assert.equal(doc.querySelector('a').getAttribute('href'),'../#colecciones?coleccion=fotografia');assert.doesNotMatch(html,/Sin registros fotográficos/);dom.window.close();});
+test('featured pieces show their date',async()=>{const {dom,doc}=await grid('#colecciones?coleccion=maquinas');const first=doc.querySelector('#collection-header .collection-featured-row > *');assert.match(new URL(first.href).searchParams.get('codigo'),/P000014/);assert.match(first.textContent,/1916/);assert.equal(first.querySelector('.collection-featured-date').textContent,'1916');assert.equal(doc.querySelector('#listing a .collection-featured-date'),null);dom.window.close();});
+test('while the collections file is pending, bare #colecciones shows neither the landing nor the grid',async()=>{
+ let release;const configHold=new Promise(resolve=>{release=resolve;});
+ const {dom,doc}=await grid('#colecciones',false,true,{configHold});
+ assert.equal(doc.getElementById('collections-landing').hidden,true);assert.equal(doc.getElementById('catalog-browser').hidden,true);
+ release();for(let i=0;i<10;i++)await tick();
+ assert.equal(doc.getElementById('collections-landing').hidden,false);assert.equal(doc.getElementById('catalog-browser').hidden,true);assert.equal(doc.querySelectorAll('a.collection-card').length,3);
+ dom.window.close();
+});
+test('re-rendering the same collection keeps the header nodes (and keyboard focus)',async()=>{
+ const {dom,doc}=await grid('#colecciones?coleccion=maquinas');const back=doc.querySelector('#collection-header a.collection-back');assert.ok(back);
+ doc.getElementById('catalog-order').click();assert.equal(back.isConnected,true);
+ doc.getElementById('catalog-more').click();assert.equal(back.isConnected,true);
+ dom.window.close();
+});

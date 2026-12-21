@@ -1,3 +1,4 @@
+import {displayLabel} from './catalog-collections.js';
 const countText=n=>n===1?'1 pieza':`${n} piezas`;
 function make(doc,tag,className,text) {
  const el=doc.createElement(tag);
@@ -10,15 +11,15 @@ function link(doc,className,href,text) {
  a.setAttribute('href',href);
  return a;
 }
-function landingCard(doc,collection,counts,photoUrl) {
+function landingCard(doc,collection,counts,photoUrl,hasPiece) {
  const card=link(doc,'collection-card','#colecciones?coleccion='+collection.id);
- if(collection.cover) {
+ if(collection.cover&&(!hasPiece||hasPiece(collection.cover))) {
   const frame=make(doc,'span','collection-card-image');
   const img=doc.createElement('img');
   img.setAttribute('src',photoUrl(collection.cover));
   img.setAttribute('alt','');
   img.setAttribute('loading','lazy');
-  img.addEventListener('error',()=>img.remove());
+  img.addEventListener('error',()=>frame.remove());
   frame.append(img);
   card.append(frame);
  }
@@ -27,12 +28,12 @@ function landingCard(doc,collection,counts,photoUrl) {
  card.append(make(doc,'p','',collection.summary),make(doc,'span','arrow','Explorar ↗'));
  return card;
 }
-export function renderLanding(host,{intro,collections,counts,total,photoUrl}) {
+export function renderLanding(host,{intro,collections,counts,total,photoUrl,hasPiece}) {
  const doc=host.ownerDocument;
  const head=make(doc,'div','collections-intro');
  head.append(make(doc,'span','eyebrow',intro.eyebrow),make(doc,'h1','',intro.title),make(doc,'p','',intro.text));
  const grid=make(doc,'div','collections-grid');
- grid.append(...collections.map(c=>landingCard(doc,c,counts,photoUrl)));
+ grid.append(...collections.map(c=>landingCard(doc,c,counts,photoUrl,hasPiece)));
  const all=link(doc,'collection-all','#colecciones?ver=todo',total==null?'Ver todo el acervo ↗':`Ver todo el acervo (${countText(total)}) ↗`);
  host.replaceChildren(head,grid,all);
 }
@@ -49,7 +50,7 @@ export function renderCollectionHeader(host,{collection,count,quick,quickHref,fe
   nav.setAttribute('aria-label',collection.quickLabel);
   nav.append(make(doc,'span','',collection.quickLabel));
   for(const {value,count:n} of quick) {
-   const a=link(doc,'',quickHref(value),value+' ');
+   const a=link(doc,'',quickHref(value),displayLabel(value)+' ');
    a.append(make(doc,'span','',String(n)));
    nav.append(a);
   }

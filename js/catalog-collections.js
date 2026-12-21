@@ -23,6 +23,8 @@ export function quickLinks(items,collection,limit=8) {
   for (const item of items) { if (!inCollection(item,collection)) continue; const value = String(item[collection.quickField] ?? '').trim(); if (value) counts.set(value,(counts.get(value) ?? 0) + 1); }
   return [...counts].map(([value,count]) => ({value,count})).sort((a,b) => b.count - a.count || collator.compare(a.value,b.value)).slice(0,limit);
 }
+const particles = new Set(['y','e','de','del','la','las','los','el']);
+export function displayLabel(value) { return String(value).replace(/\S+/g, word => /^\p{Ll}/u.test(word) && !particles.has(word) ? word[0].toUpperCase() + word.slice(1) : word); }
 export function featuredItems(items,codes) { const byCode = new Map(items.map(item => [item.code,item])); return codes.map(code => byCode.get(code)).filter(Boolean); }
 export function parseBrowseRoute(hash,collections) {
   const params = new URLSearchParams(hash.includes('?') ? hash.slice(hash.indexOf('?')+1) : ''); const selection = parseSelection(hash);

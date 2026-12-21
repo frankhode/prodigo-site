@@ -44,8 +44,8 @@
       "text": [
         "Avisos, manuales de instrucciones, libros, postales y otros documentos que muestran cómo se fabricaban, vendían y usaban los objetos de la colección."
       ],
-      "cover": "E000030",
-      "featured": ["E000030", "P001213", "P001427", "P001430", "P001532", "P000587"],
+      "cover": "P001213",
+      "featured": ["P000588", "P001213", "P001427", "P001430", "P001532", "P000587"],
       "quickField": "category",
       "quickLabel": "Por tipo",
       "labels": {}

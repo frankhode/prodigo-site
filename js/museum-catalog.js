@@ -41,6 +41,8 @@ let printModuleLoading = false;
 let collectionConfig = {intro:{},collections:[]};
 let activeCollection = null;
 let browseView = 'grid';
+let collectionsPending = true;
+let headerKey = null;
 function routeHash(nextSelection=selection, page=0, view=printView, ink=printInk, path=printPath) {
   if (!view) return browseHash(nextSelection, activeCollection?.id ?? null);
   const hash = selectionHash(nextSelection);
@@ -139,6 +141,12 @@ function photoCard(item) {
   button.append(title);
   return button;
 }
+function featuredCard(item) {
+  const card = photoCard(item);
+  const date = String(item.manufacture_date ?? '').trim();
+  if (date) card.append(Object.assign(document.createElement('span'),{className:'collection-featured-date',textContent:date}));
+  return card;
+}
 
 function dateKey(value) {
   const text = value || '';
@@ -173,8 +181,9 @@ order.addEventListener('click', () => {
   render();
 });
 function syncView(landing = parseBrowseRoute(location.hash,collectionConfig.collections).view === 'landing') {
-  byId('collections-landing').hidden = !landing;
-  byId('catalog-browser').hidden = landing;
+  const waiting = collectionsPending && !location.hash.split('?')[1];
+  byId('collections-landing').hidden = waiting || !landing;
+  byId('catalog-browser').hidden = waiting || landing;
 }
 function render() {
   printView=printRequested && previewAllowed && !!printed;
@@ -188,15 +197,19 @@ function render() {
     printed?.clear();
     renderLanding(byId('collections-landing'),{intro:collectionConfig.intro,collections:collectionConfig.collections,
       counts:items ? countByCollection(items,collectionConfig.collections) : null,total:items ? items.length : null,
-      photoUrl:code => endpoint + '?foto=' + encodeURIComponent(code)});
+      photoUrl:code => endpoint + '?foto=' + encodeURIComponent(code),
+      ...(items ? {hasPiece:Set.prototype.has.bind(new Set(items.map(item => item.code)))} : {})});
     return;
   }
   if (activeCollection) {
-    const own = items.filter(item => inCollection(item,activeCollection));
-    renderCollectionHeader(header,{collection:activeCollection,count:own.length,quick:quickLinks(own,activeCollection),
-      quickHref:value => browseHash({[activeCollection.quickField]:value},activeCollection.id),
-      featured:featuredItems(items,activeCollection.featured),card:photoCard});
-  } else header.replaceChildren();
+    if (headerKey?.collection !== activeCollection || headerKey.items !== items || headerKey.config !== collectionConfig) {
+      const own = items.filter(item => inCollection(item,activeCollection));
+      renderCollectionHeader(header,{collection:activeCollection,count:own.length,quick:quickLinks(own,activeCollection),
+        quickHref:value => browseHash({[activeCollection.quickField]:value},activeCollection.id),
+        featured:featuredItems(items,activeCollection.featured),card:featuredCard});
+      headerKey = {collection:activeCollection,items,config:collectionConfig};
+    }
+  } else { header.replaceChildren(); headerKey = null; }
   const needsMember = Object.keys(selection).some(isPrivateField);
   const results = needsMember && !internal ? [] : items.filter(item => matches(item)).sort(sortByDate);
   for (const [key, { label, input, name }] of filters) {
@@ -276,7 +289,8 @@ async function loadCollections() {
     if (!response.ok) throw Error('Colecciones no disponibles');
     collectionConfig = parseCollections(await response.json());
   } catch { collectionConfig = {intro:{},collections:[]}; }
-  if (!items && parseBrowseRoute(location.hash,collectionConfig.collections).view === 'landing') applyRoute();
+  collectionsPending = false;
+  if (!items) { if (parseBrowseRoute(location.hash,collectionConfig.collections).view === 'landing') applyRoute(); else syncView(); }
 }
 
 async function load() {

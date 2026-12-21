@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {parseCollections,inCollection,countByCollection,quickLinks,featuredItems,parseBrowseRoute,browseHash} from '../js/catalog-collections.js';
+import {parseCollections,inCollection,countByCollection,quickLinks,featuredItems,parseBrowseRoute,browseHash,displayLabel} from '../js/catalog-collections.js';
 
 const rows=[{code:'P1',category:'Máquina de escribir',brand:'Olivetti'},{code:'P2',category:' máquina de ESCRIBIR ',brand:'Olivetti'},{code:'P3',category:'Máquina de escribir',brand:'Royal'},{code:'F1',category:'Fotografía',brand:'Florencio Bixio'},{code:'D1',category:'Graficas',brand:''},{code:'X1',category:'Calculadora',brand:''}];
 test('the shipped config parses into three collections in order',async()=>{const {intro,collections}=parseCollections(JSON.parse(await readFile(new URL('../data/colecciones.json',import.meta.url),'utf8')));assert.equal(intro.title,'Colecciones');assert.deepEqual(collections.map(c=>c.id),['maquinas','fotografia','documentos']);assert.equal(collections[1].labels.brand,'Autor');});
@@ -21,3 +21,5 @@ test('routes: landing, collection, full grid, filters, legacy tipo, print, unkno
  assert.deepEqual(r('#colecciones?coleccion=nada'),['landing',null,{}]);
  assert.deepEqual(parseBrowseRoute('#colecciones',[]).view,'grid');});
 test('browseHash keeps the visitor where they are',()=>{assert.equal(browseHash({},'maquinas'),'#colecciones?coleccion=maquinas');assert.equal(browseHash({brand:'Olivetti & Cía.'},'maquinas'),'#colecciones?coleccion=maquinas&brand=Olivetti+%26+C%C3%ADa.');assert.equal(browseHash({},null),'#colecciones?ver=todo');assert.equal(browseHash({brand:'Royal'},null),'#colecciones?brand=Royal');});
+test('the shipped documentos collection uses public P codes for its cover and featured pieces',async()=>{const {collections}=parseCollections(JSON.parse(await readFile(new URL('../data/colecciones.json',import.meta.url),'utf8')));const d=collections.find(c=>c.id==='documentos');assert.equal(d.cover,'P001213');assert.ok(d.featured.length>0);assert.ok(d.featured.every(code=>!code.startsWith('E')),d.featured.join());});
+test('displayLabel capitalizes lowercase words except Spanish particles',()=>{assert.equal(displayLabel('seidel & naumann'),'Seidel & Naumann');assert.equal(displayLabel('Adler - gossen - triumph'),'Adler - Gossen - Triumph');assert.equal(displayLabel('Olivetti'),'Olivetti');assert.equal(displayLabel('L.C. Smith & Corona'),'L.C. Smith & Corona');assert.equal(displayLabel('casa de la moneda'),'Casa de la Moneda');});
