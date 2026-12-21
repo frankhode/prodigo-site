@@ -371,3 +371,4 @@ test('when the catalog fails, leaving the landing shows the grid error and Reint
   dom.window.close();
  }
 });
+test('the old photography page sends visitors to the Fotografía collection',async()=>{const html=await readFile(new URL('colecciones/fotografia.html',root),'utf8');const dom=windowFor(html,'https://frankhode.github.io/prodigo-site/colecciones/fotografia.html');const doc=dom.window.document;assert.match(doc.querySelector('meta[http-equiv="refresh"]').content,/^0;\s*url=\.\.\/#colecciones\?coleccion=fotografia$/);assert.equal(doc.querySelector('a').getAttribute('href'),'../#colecciones?coleccion=fotografia');assert.doesNotMatch(html,/Sin registros fotográficos/);dom.window.close();});
