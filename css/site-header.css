@@ -7,7 +7,6 @@
 .site-header .nav{display:flex;gap:12px;align-items:center}
 .site-header .nav a{font-size:14px;font-weight:600;padding:10px 14px;white-space:nowrap}
 .site-header .nav a:hover{color:#9b352a}
-.site-header .nav .shop{border:1px solid #272421;padding:12px 20px}
 .site-header .nav a[aria-current="page"]{background:#9b352a;border-color:#9b352a;color:#fff}
 .site-header .menu{display:none;border:0;background:none;color:inherit;font:inherit;font-size:24px;cursor:pointer}
 @media(max-width:950px){
