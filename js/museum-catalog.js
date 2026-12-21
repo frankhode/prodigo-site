@@ -172,13 +172,16 @@ order.addEventListener('click', () => {
   visible = 24;
   render();
 });
+function syncView(landing = parseBrowseRoute(location.hash,collectionConfig.collections).view === 'landing') {
+  byId('collections-landing').hidden = !landing;
+  byId('catalog-browser').hidden = landing;
+}
 function render() {
   printView=printRequested && previewAllowed && !!printed;
   byId('catalog-view-toggle').hidden=!previewAllowed;
   byId('collectionArea').classList.toggle('catalog-reading',printView);
   const landing = browseView === 'landing';
-  byId('collections-landing').hidden = !landing;
-  byId('catalog-browser').hidden = landing;
+  syncView(landing);
   const header = byId('collection-header');
   header.hidden = landing || !activeCollection;
   if (landing) {
@@ -277,6 +280,7 @@ async function loadCollections() {
 }
 
 async function load() {
+  syncView();
   if (loading) return;
   loading = true;
   byId('catalog-retry').hidden = true;
@@ -300,6 +304,7 @@ async function load() {
     applyRoute();
     await loadInternal();
   } catch {
+    syncView();
     byId('catalog-status').textContent = 'El catálogo no está disponible en este momento.';
     byId('catalog-retry').hidden = false;
   } finally {

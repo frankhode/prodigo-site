@@ -19,15 +19,15 @@ function windowFor(html,url) {
  return dom;
 }
 const realConfig=JSON.parse(await readFile(new URL('data/colecciones.json',root),'utf8'));
-async function grid(hash,authorized=false,single=true,{rows=publicRows,config=realConfig}={}) {
+async function grid(hash,authorized=false,single=true,{rows=publicRows,config=realConfig,internal=internalRows,catalogStatus=0}={}) {
  const dom=windowFor(await readFile(new URL('index.html',root),'utf8'),'https://frankhode.github.io/prodigo-site/'+hash);const w=dom.window;const calls=[];
  w.matchMedia=query=>({matches:query.includes('prefers-reduced-motion')?true:single,addEventListener(){}});
  const account=authorized==='fran'?'17870e18-1350-4a2f-977d-eefb9f483261':'one';
  const session={storageKey:'auth',resume:async()=>authorized?{user_id:account,display_name:'Fran'}:null,get:()=>authorized?{user:{id:account}}:null};w.ProdigoSession=session;
- const api={authorize:async()=>session.resume(),searchIndex:async()=>{calls.push('internal');return internalRows;},inventoryPhoto:async()=>{throw Error('No photo');}};
+ const api={authorize:async()=>session.resume(),searchIndex:async()=>{calls.push('internal');return internal;},inventoryPhoto:async()=>{throw Error('No photo');}};
  const source=(await readFile(new URL('js/museum-catalog.js',root),'utf8')).replace(/^import .*;\n/gm,'');
  const deps={...search,...collectionsLogic,...collectionsView,canPreviewCatalog,loadPrintedCatalog:async()=>{calls.push('print-module');return {createPrintedCatalog};},memberClient:()=>api};
- new Function(...Object.keys(deps),'document','window','globalThis','location','Option','fetch',source)(...Object.values(deps),w.document,w,w,w.location,w.Option,async url=>String(url).includes('colecciones.json')?(config?Response.json(config):new Response('',{status:500})):Response.json({items:rows,next:null}));
+ new Function(...Object.keys(deps),'document','window','globalThis','location','Option','fetch',source)(...Object.values(deps),w.document,w,w,w.location,w.Option,async url=>String(url).includes('colecciones.json')?(config?Response.json(config):new Response('',{status:500})):catalogStatus?new Response('',{status:catalogStatus}):Response.json({items:rows,next:null}));
  for(let i=0;i<10;i++)await tick();return {dom,w,doc:w.document,calls};
 }
 test('facet URLs preserve punctuation and accents, use exact field matches and accept old category links',()=>{
@@ -352,4 +352,22 @@ test('clearing filters in the full grid stays in the full grid',async()=>{const 
 test('a piece opened from a collection comes back to it',async()=>{const {dom,doc}=await grid('#colecciones?coleccion=maquinas');const href=new URL(doc.querySelector('#listing a').href);const back=href.searchParams.get('volver');assert.equal(back,'#colecciones?coleccion=maquinas');assert.match(back,/^#colecciones(?:\?.*)?$/);dom.window.close();});
 test('old ?tipo=Máquinas+de+escribir links open the machines collection',async()=>{const {dom,doc}=await grid('#colecciones?tipo=M%C3%A1quinas+de+escribir');assert.equal(doc.querySelector('#collection-header h1').textContent,'Máquinas de escribir');dom.window.close();});
 test('if the collections file fails, #colecciones shows the full grid as before',async()=>{const {dom,doc}=await grid('#colecciones',false,true,{config:null});assert.equal(doc.getElementById('collections-landing').hidden,true);assert.equal(doc.getElementById('catalog-browser').hidden,false);assert.equal(doc.querySelectorAll('#listing a').length,2);dom.window.close();});
-test('members get counts and featured pieces from internal data',async()=>{const {dom,doc}=await grid('#colecciones',true);assert.match(doc.querySelector('a.collection-card').textContent,/2 piezas/);dom.window.close();});
+const memberMachines=[...internalRows,{code:'P000002',category:'Máquina de escribir',brand:'Remington',model:'2',manufacture_date:'1878',internal:true}];
+test('members get counts, quick links and featured pieces from internal data',async()=>{
+ const landing=await grid('#colecciones',true,true,{internal:memberMachines});assert.equal(landing.calls.length,1);assert.match(landing.doc.querySelector('a.collection-card').textContent,/3 piezas/);landing.dom.window.close();
+ const {dom,doc}=await grid('#colecciones?coleccion=maquinas',true,true,{internal:memberMachines});
+ assert.equal(doc.querySelector('#collection-header .eyebrow').textContent,'3 piezas');assert.equal(doc.getElementById('catalog-status').textContent,'3 piezas');
+ const featured=[...doc.querySelectorAll('#collection-header .collection-featured-row > *')];assert.deepEqual(featured.map(a=>new URL(a.href).searchParams.get('codigo')),['P000014','P000002']);
+ assert.deepEqual([...doc.querySelectorAll('#collection-header .collection-quick a')].map(a=>a.firstChild.textContent.trim()),['Olivetti','Remington','Underwood']);
+ dom.window.close();
+});
+test('when the catalog fails, leaving the landing shows the grid error and Reintentar',async()=>{
+ for(const target of ['#colecciones?ver=todo','#colecciones?coleccion=maquinas']) {
+  const {dom,w,doc}=await grid('#colecciones',false,true,{catalogStatus:503});
+  assert.equal(doc.getElementById('collections-landing').hidden,false);assert.equal(doc.getElementById('catalog-browser').hidden,true);assert.doesNotMatch(doc.querySelector('a.collection-card').textContent,/pieza/);
+  const navigated=new Promise(resolve=>w.addEventListener('hashchange',resolve,{once:true}));w.location.hash=target;await navigated;for(let i=0;i<10;i++)await tick();
+  assert.equal(doc.getElementById('catalog-browser').hidden,false,target);assert.equal(doc.getElementById('collections-landing').hidden,true,target);
+  assert.equal(doc.getElementById('catalog-retry').hidden,false,target);assert.match(doc.getElementById('catalog-status').textContent,/no está disponible/,target);
+  dom.window.close();
+ }
+});
