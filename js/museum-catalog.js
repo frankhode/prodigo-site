@@ -1,6 +1,8 @@
 import {canPreviewCatalog,loadPrintedCatalog} from './catalog-preview.js?v=8';
 import {memberClient} from './catalog-data.js?v=2';
-import {fieldValue,fieldLabel,isPrivateField,matchesSelection,parseSelection,selectionHash} from './catalog-search.js';
+import {fieldValue,fieldLabel,isPrivateField,matchesSelection,selectionHash} from './catalog-search.js';
+import {parseCollections,inCollection,countByCollection,quickLinks,featuredItems,parseBrowseRoute,browseHash} from './catalog-collections.js';
+import {renderLanding,renderCollectionHeader} from './collections-view.js';
 const endpoint = 'https://wgtircsltokentekqgdq.supabase.co/functions/v1/museum-catalog';
 const filterFields = [
   ['category', 'Clase de objeto'],
@@ -36,9 +38,12 @@ let previewAllowed = false;
 let verifiedMemberId = null;
 let printed = null;
 let printModuleLoading = false;
+let collectionConfig = {intro:{},collections:[]};
+let activeCollection = null;
+let browseView = 'grid';
 function routeHash(nextSelection=selection, page=0, view=printView, ink=printInk, path=printPath) {
+  if (!view) return browseHash(nextSelection, activeCollection?.id ?? null);
   const hash = selectionHash(nextSelection);
-  if (!view) return hash;
   return hash + (hash.includes('?') ? '&' : '?') + new URLSearchParams({vista:'impreso',pagina:String(page),tinta:ink,
     ...(path.material?{material:path.material}:{}),...(path.brand?{marca:path.brand}:{}),...(path.model?{modelo:path.model}:{}),...(path.year?{anio:path.year}:{})});
 }
@@ -58,7 +63,8 @@ async function ensurePrinted() {
 byId('catalog-grid-view').addEventListener('click',()=>{location.hash=routeHash(selection,0,false);});
 byId('catalog-print-view').addEventListener('click',()=>{if(previewAllowed)location.hash=routeHash(selection,0,true,'color',{});});
 
-function matches(item, except) { return matchesSelection(item,selection,except); }
+function matches(item, except) { return inCollection(item,activeCollection) && matchesSelection(item,selection,except); }
+const labelFor = (key, name=fieldLabel(key)) => activeCollection?.labels[key] || name;
 
 const listing = byId('listing');
 const filterToggle = byId('catalog-filter-toggle');
@@ -170,9 +176,28 @@ function render() {
   printView=printRequested && previewAllowed && !!printed;
   byId('catalog-view-toggle').hidden=!previewAllowed;
   byId('collectionArea').classList.toggle('catalog-reading',printView);
+  const landing = browseView === 'landing';
+  byId('collections-landing').hidden = !landing;
+  byId('catalog-browser').hidden = landing;
+  const header = byId('collection-header');
+  header.hidden = landing || !activeCollection;
+  if (landing) {
+    printed?.clear();
+    renderLanding(byId('collections-landing'),{intro:collectionConfig.intro,collections:collectionConfig.collections,
+      counts:items ? countByCollection(items,collectionConfig.collections) : null,total:items ? items.length : null,
+      photoUrl:code => endpoint + '?foto=' + encodeURIComponent(code)});
+    return;
+  }
+  if (activeCollection) {
+    const own = items.filter(item => inCollection(item,activeCollection));
+    renderCollectionHeader(header,{collection:activeCollection,count:own.length,quick:quickLinks(own,activeCollection),
+      quickHref:value => browseHash({[activeCollection.quickField]:value},activeCollection.id),
+      featured:featuredItems(items,activeCollection.featured),card:photoCard});
+  } else header.replaceChildren();
   const needsMember = Object.keys(selection).some(isPrivateField);
   const results = needsMember && !internal ? [] : items.filter(item => matches(item)).sort(sortByDate);
-  for (const [key, { label, input }] of filters) {
+  for (const [key, { label, input, name }] of filters) {
+    label.firstChild.textContent = labelFor(key, name);
     const counts = new Map();
     for (const item of items) {
       const value = fieldValue(item,key);
@@ -195,7 +220,7 @@ function render() {
   byId('catalog-access').hidden = !needsMember || internal || internalState !== 'guest';
   byId('catalog-scope').textContent = internal ? 'Consulta interna' : '';
   const chips = byId('catalog-active-filters'); chips.replaceChildren();
-  for (const [key,value] of Object.entries(selection)) { const chip = document.createElement('button'); chip.type = 'button'; chip.textContent = fieldLabel(key)+': '+value+' ×'; chip.setAttribute('aria-label','Quitar filtro '+fieldLabel(key)); chip.onclick = () => { const next = {...selection}; delete next[key]; location.hash = routeHash(next); }; chips.append(chip); }
+  for (const [key,value] of Object.entries(selection)) { const chip = document.createElement('button'); chip.type = 'button'; chip.textContent = labelFor(key)+': '+value+' ×'; chip.setAttribute('aria-label','Quitar filtro '+labelFor(key)); chip.onclick = () => { const next = {...selection}; delete next[key]; location.hash = routeHash(next); }; chips.append(chip); }
   const activeFilters = Object.keys(selection).length;
   filterToggle.firstChild.textContent = activeFilters ? `Filtros (${activeFilters}) ` : 'Filtros ';
   byId('catalog-clear').hidden = !activeFilters;
@@ -211,7 +236,8 @@ function render() {
 }
 
 function applyRoute() {
-  selection = parseSelection(location.hash);
+  const route = parseBrowseRoute(location.hash,collectionConfig.collections);
+  selection = route.selection; activeCollection = route.collection; browseView = route.view;
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   printRequested = params.get('vista') === 'impreso';
   printPage = Number(params.get('pagina')) || 0;
@@ -241,11 +267,21 @@ async function loadInternal() {
   finally { if (g === generation) { memberLoading = false; render(); } }
 }
 
+async function loadCollections() {
+  try {
+    const response = await fetch('data/colecciones.json', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw Error('Colecciones no disponibles');
+    collectionConfig = parseCollections(await response.json());
+  } catch { collectionConfig = {intro:{},collections:[]}; }
+  if (!items && parseBrowseRoute(location.hash,collectionConfig.collections).view === 'landing') applyRoute();
+}
+
 async function load() {
   if (loading) return;
   loading = true;
   byId('catalog-retry').hidden = true;
   byId('catalog-status').textContent = 'Cargando catálogo…';
+  const collections = loadCollections();
   try {
     const rows = [];
     let cursor = null;
@@ -259,6 +295,7 @@ async function load() {
       if (page.next && cursor && page.next <= cursor) throw Error('Paginación inválida');
       cursor = page.next;
     } while (cursor);
+    await collections;
     publicItems = rows; items = internal ? items : rows;
     applyRoute();
     await loadInternal();
@@ -280,7 +317,7 @@ for (const [key, name] of filterFields) {
     else delete selection[key];
     location.hash = routeHash(selection);
   });
-  filters.set(key, { label, input });
+  filters.set(key, { label, input, name });
   byId('catalog-filters').append(label);
 }
 

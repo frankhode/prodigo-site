@@ -5,6 +5,8 @@ import {JSDOM} from 'jsdom';
 import * as search from '../js/catalog-search.js';
 import * as data from '../js/catalog-data.js';
 import {canPreviewCatalog} from '../js/catalog-preview.js';
+import * as collectionsLogic from '../js/catalog-collections.js';
+import * as collectionsView from '../js/collections-view.js';
 import {createPrintedCatalog,buildBook,spreadFor,swipeIntent,printCaption,dateGroup,fitBook,gridDimensions,dateRange,piecesPerPage,pageCurve,A4} from '../js/catalog-print.js';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const root=new URL('../',import.meta.url);
@@ -16,15 +18,16 @@ function windowFor(html,url) {
  for(const d of w.document.querySelectorAll('dialog')) {d.showModal=()=>d.setAttribute('open','');d.close=()=>{d.removeAttribute('open');d.dispatchEvent(new w.Event('close'));};}
  return dom;
 }
-async function grid(hash,authorized=false,single=true) {
+const realConfig=JSON.parse(await readFile(new URL('data/colecciones.json',root),'utf8'));
+async function grid(hash,authorized=false,single=true,{rows=publicRows,config=realConfig}={}) {
  const dom=windowFor(await readFile(new URL('index.html',root),'utf8'),'https://frankhode.github.io/prodigo-site/'+hash);const w=dom.window;const calls=[];
  w.matchMedia=query=>({matches:query.includes('prefers-reduced-motion')?true:single,addEventListener(){}});
  const account=authorized==='fran'?'17870e18-1350-4a2f-977d-eefb9f483261':'one';
  const session={storageKey:'auth',resume:async()=>authorized?{user_id:account,display_name:'Fran'}:null,get:()=>authorized?{user:{id:account}}:null};w.ProdigoSession=session;
  const api={authorize:async()=>session.resume(),searchIndex:async()=>{calls.push('internal');return internalRows;},inventoryPhoto:async()=>{throw Error('No photo');}};
  const source=(await readFile(new URL('js/museum-catalog.js',root),'utf8')).replace(/^import .*;\n/gm,'');
- const deps={...search,canPreviewCatalog,loadPrintedCatalog:async()=>{calls.push('print-module');return {createPrintedCatalog};},memberClient:()=>api};
- new Function(...Object.keys(deps),'document','window','globalThis','location','Option','fetch',source)(...Object.values(deps),w.document,w,w,w.location,w.Option,async()=>Response.json({items:publicRows,next:null}));
+ const deps={...search,...collectionsLogic,...collectionsView,canPreviewCatalog,loadPrintedCatalog:async()=>{calls.push('print-module');return {createPrintedCatalog};},memberClient:()=>api};
+ new Function(...Object.keys(deps),'document','window','globalThis','location','Option','fetch',source)(...Object.values(deps),w.document,w,w,w.location,w.Option,async url=>String(url).includes('colecciones.json')?(config?Response.json(config):new Response('',{status:500})):Response.json({items:rows,next:null}));
  for(let i=0;i<10;i++)await tick();return {dom,w,doc:w.document,calls};
 }
 test('facet URLs preserve punctuation and accents, use exact field matches and accept old category links',()=>{
@@ -97,7 +100,7 @@ test('printed access belongs only to the validated Fran account, including direc
   assert.equal(doc.getElementById('catalog-view-toggle').hidden,true);assert.equal(doc.getElementById('catalog-print').hidden,true);
   assert.equal(doc.querySelector('.print-cover'),null);assert.equal(doc.querySelectorAll('#listing a').length,2);dom.window.close();
  }
- const {dom,doc}=await grid('#colecciones','fran');assert.equal(doc.getElementById('catalog-view-toggle').hidden,false);dom.window.close();
+ const {dom,doc}=await grid('#colecciones?ver=todo','fran');assert.equal(doc.getElementById('catalog-view-toggle').hidden,false);dom.window.close();
 });
 test('material names are plural, calculators are combined, and only machines are available',()=>{
  const book=buildBook([...publicRows,{code:'P000100',category:'Fotografía'},{code:'P000101',category:'Calculadora'},{code:'P000102',category:'Calculadora o sumadora'}]);
@@ -338,3 +341,15 @@ test('missing metadata is omitted from printed labels without dropping objects o
  assert.equal(dateGroup(null),'');assert.equal(dateRange([{manufacture_date:'  '}]),'');
  assert.ok(book.pages.flatMap(page=>page.entries||[]).some(entry=>entry.title==='P000104'));
 });
+const optionsOf=(doc,name)=>[...doc.querySelectorAll('#catalog-filters label')].find(l=>l.firstChild.textContent===name).querySelector('select').options;
+const labelOf=(doc,field)=>[...doc.querySelectorAll('#catalog-filters label')][['category','brand','model','manufacture_date','type','color','country'].indexOf(field)];
+test('bare #colecciones shows the landing, not the grid',async()=>{const {dom,doc}=await grid('#colecciones');assert.equal(doc.getElementById('collections-landing').hidden,false);assert.equal(doc.getElementById('catalog-browser').hidden,true);assert.equal(doc.querySelectorAll('a.collection-card').length,3);assert.match(doc.querySelector('a.collection-card').textContent,/2 piezas/);dom.window.close();});
+test('a collection shows its header and only its pieces',async()=>{const {dom,doc}=await grid('#colecciones?coleccion=maquinas',false,true,{rows:[...publicRows,{code:'F1',category:'Fotografía',brand:'Florencio Bixio',manufacture_date:'1914'}]});assert.equal(doc.getElementById('collection-header').hidden,false);assert.equal(doc.querySelector('#collection-header h1').textContent,'Máquinas de escribir');assert.equal(doc.querySelectorAll('#listing a').length,2);assert.equal(doc.getElementById('catalog-status').textContent,'2 piezas');dom.window.close();});
+test('the category filter only offers the collection classes',async()=>{const {dom,doc}=await grid('#colecciones?coleccion=documentos',false,true,{rows:[...publicRows,{code:'D1',category:'Libro',manufacture_date:'1920'},{code:'D2',category:'Graficas',manufacture_date:'1930'}]});assert.deepEqual([...optionsOf(doc,'Clase de objeto')].map(o=>o.textContent),['Cualquiera','Graficas (1)','Libro (1)']);dom.window.close();});
+test('Fotografía calls the brand field "Autor"',async()=>{const {dom,doc}=await grid('#colecciones?coleccion=fotografia&brand=Florencio+Bixio',false,true,{rows:[...publicRows,{code:'F1',category:'Fotografía',brand:'Florencio Bixio',manufacture_date:'1914'}]});assert.match(labelOf(doc,'brand').textContent,/^Autor/);assert.match(doc.getElementById('catalog-active-filters').textContent,/Autor: Florencio Bixio/);dom.window.close();});
+test('clearing filters inside a collection stays in the collection',async()=>{const {dom,w,doc}=await grid('#colecciones?coleccion=maquinas&brand=Underwood');doc.getElementById('catalog-clear').click();assert.equal(w.location.hash,'#colecciones?coleccion=maquinas');dom.window.close();});
+test('clearing filters in the full grid stays in the full grid',async()=>{const {dom,w,doc}=await grid('#colecciones?brand=Underwood');doc.getElementById('catalog-clear').click();assert.equal(w.location.hash,'#colecciones?ver=todo');dom.window.close();});
+test('a piece opened from a collection comes back to it',async()=>{const {dom,doc}=await grid('#colecciones?coleccion=maquinas');const href=new URL(doc.querySelector('#listing a').href);const back=href.searchParams.get('volver');assert.equal(back,'#colecciones?coleccion=maquinas');assert.match(back,/^#colecciones(?:\?.*)?$/);dom.window.close();});
+test('old ?tipo=Máquinas+de+escribir links open the machines collection',async()=>{const {dom,doc}=await grid('#colecciones?tipo=M%C3%A1quinas+de+escribir');assert.equal(doc.querySelector('#collection-header h1').textContent,'Máquinas de escribir');dom.window.close();});
+test('if the collections file fails, #colecciones shows the full grid as before',async()=>{const {dom,doc}=await grid('#colecciones',false,true,{config:null});assert.equal(doc.getElementById('collections-landing').hidden,true);assert.equal(doc.getElementById('catalog-browser').hidden,false);assert.equal(doc.querySelectorAll('#listing a').length,2);dom.window.close();});
+test('members get counts and featured pieces from internal data',async()=>{const {dom,doc}=await grid('#colecciones',true);assert.match(doc.querySelector('a.collection-card').textContent,/2 piezas/);dom.window.close();});

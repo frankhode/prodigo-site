@@ -52,7 +52,7 @@
   .catalog-tools,#catalog-filter-toggle{vertical-align:middle}
   #catalog-filter-toggle{margin-bottom:8px}
 }
-.catalog-active-filters{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.catalog-active-filters:empty{display:none}.catalog-active-filters button{background:transparent;color:var(--ink);border:1px solid var(--line);padding:8px 12px;font:inherit;font-size:12px;min-height:40px}.catalog-scope{font-size:11px;color:var(--red)}#catalog-access{font-size:12px;text-decoration:underline}</style><link rel="stylesheet" href="css/site-header.css"><link rel="stylesheet" href="css/catalog-print.css?v=9"><script src="js/site-header.js" defer></script></head><body><div class="topline"></div><header class="site-header"><div class="head"><a href="#inicio" class="brand">pródigo<span>Museo & colección</span></a><button type="button" class="menu" id="menu" aria-label="Menú" aria-controls="nav" aria-expanded="false">☰</button><nav class="nav" id="nav" aria-label="Navegación principal">
+.catalog-active-filters{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.catalog-active-filters:empty{display:none}.catalog-active-filters button{background:transparent;color:var(--ink);border:1px solid var(--line);padding:8px 12px;font:inherit;font-size:12px;min-height:40px}.catalog-scope{font-size:11px;color:var(--red)}#catalog-access{font-size:12px;text-decoration:underline}</style><link rel="stylesheet" href="css/site-header.css"><link rel="stylesheet" href="css/catalog-print.css?v=9"><link rel="stylesheet" href="css/colecciones.css"><script src="js/site-header.js" defer></script></head><body><div class="topline"></div><header class="site-header"><div class="head"><a href="#inicio" class="brand">pródigo<span>Museo & colección</span></a><button type="button" class="menu" id="menu" aria-label="Menú" aria-controls="nav" aria-expanded="false">☰</button><nav class="nav" id="nav" aria-label="Navegación principal">
 <a data-section="museo" href="#museo">El museo</a>
 <a data-section="colecciones" href="#colecciones">Colecciones</a>
 <a data-section="historias" href="historias/">Historias</a>
@@ -73,6 +73,7 @@
 
 </div></section></div>
 <div id="secondary" class="page"><div class="container"><div id="collectionArea">
+<div id="collections-landing" class="collections-landing" hidden></div><div id="collection-header" class="collection-header" hidden></div><div id="catalog-browser">
 <button id="catalog-filter-toggle" type="button" aria-expanded="false" aria-controls="catalog-filters">Filtros <span aria-hidden="true">▾</span></button>
 <div class="catalog-filters" id="catalog-filters" aria-label="Filtros del catálogo"></div>
 <div id="catalog-active-filters" class="catalog-active-filters" aria-label="Filtros activos"></div>
@@ -87,7 +88,7 @@
 </button>
 </div>
 <div id="catalog-print" class="catalog-print" hidden aria-label="Catálogo impreso"></div>
-<div class="catalog-grid" id="listing" data-size="medium"></div><button id="catalog-more" type="button" hidden>Ver más piezas</button>
+<div class="catalog-grid" id="listing" data-size="medium"></div><button id="catalog-more" type="button" hidden>Ver más piezas</button></div>
 
 </div><div id="genericArea" class="placeholder hidden"><p id="genericDescription"></p></div></div></div>
 </main><footer><div class="container"><div class="footer-grid"><a href="#inicio" class="brand">pródigo<span>Museo & colección</span></a><div class="footer-links"><a href="#museo">El museo</a><a href="#colecciones">Colecciones</a><a href="historias/">Historias</a><a href="#especiales">Especiales</a></div></div><div class="small">© <span id="year"></span> Pródigo · Sitio en desarrollo. La portada incluye imágenes ilustrativas.</div></div></footer>
@@ -119,4 +120,4 @@ function render() {
 window.addEventListener('hashchange', render);
 document.getElementById('year').textContent = new Date().getFullYear();
 render();
-</script><script type="module" src="js/home-content.js"></script><script src="js/catalog-session.js" defer></script><script type="module" src="js/museum-catalog.js?v=20"></script></body></html>
+</script><script type="module" src="js/home-content.js"></script><script src="js/catalog-session.js" defer></script><script type="module" src="js/museum-catalog.js?v=21"></script></body></html>
